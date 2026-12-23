@@ -9,7 +9,7 @@ import {
 import { stone, quad } from './objects.js';
 import {
  hillHeight, grove, treesAir, shadows, trailing,
- pond, waterMesh, hut, cottageParts, cottageView, rootRanges, airborne, treeOpacity,
+ pond, waterMesh, hut, cottageParts, cottageView, rootRanges, treeOpacity,
 } from './world.js';
 import { avatar, ribbon } from './player.js';
 import { flock, boars, lambModel, forestBoar, boarHUD } from './creatures.js';
@@ -2460,9 +2460,90 @@ function startThree() {
    aOpacity.needsUpdate = true;
   }
 
-  // GPU particle batch (dust, combat sparks, floating pollen, falling leaves)
+  // GPU p  // GPU particle batch (dust, combat sparks, floating pollen, falling leaves)
   let pCount = 0;
- 
+  const sparks = st.sparks || [];
+  for (const p of st.dust) {
+   if (pCount >= MAX_PARTICLES) break;
+   const alpha = 0.66 * (1 - p.t / 0.48);
+   pPos[pCount * 3] = p.x; pPos[pCount * 3 + 1] = p.y; pPos[pCount * 3 + 2] = p.z;
+   pCol[pCount * 4] = 1.0; pCol[pCount * 4 + 1] = 0.96; pCol[pCount * 4 + 2] = 0.82; pCol[pCount * 4 + 3] = alpha;
+   pSize[pCount] = (0.035 + 0.14 * p.t) * st.F * 0.55;
+   pCount++;
+  }
+  for (const m of sparks) {
+   if (pCount >= MAX_PARTICLES) break;
+   const t = st.time - m.start, f = cl(t / m.life);
+   pPos[pCount * 3] = m.x + t * m.dx;
+   pPos[pCount * 3 + 1] = m.y + max(0, t * (m.dy - 4 * t));
+   pPos[pCount * 3 + 2] = m.z + t * m.dz;
+   pCol[pCount * 4] = 1.0; pCol[pCount * 4 + 1] = 0.84; pCol[pCount * 4 + 2] = 0.48; pCol[pCount * 4 + 3] = (1 - f) * 0.9;
+   pSize[pCount] = (1 - f) * 0.08 * st.F;
+   pCount++;
+  }
+  for (const p of pollen) {
+   if (pCount >= MAX_PARTICLES) break;
+   const a = cl(1 - hyp(p.x - st.x, p.z - st.z) / 12) * (0.55 + 0.3 * sin(p.k + st.time * 2));
+   pPos[pCount * 3] = p.x; pPos[pCount * 3 + 1] = p.y; pPos[pCount * 3 + 2] = p.z;
+   pCol[pCount * 4] = 1.0; pCol[pCount * 4 + 1] = 0.96; pCol[pCount * 4 + 2] = 0.72; pCol[pCount * 4 + 3] = a * 0.65;
+   pSize[pCount] = 0.045 * st.F;
+   pCount++;
+  }
+  for (const p of fallen) {
+   if (pCount >= MAX_PARTICLES) break;
+   const a = cl(p.age * 2) * cl(p.y * 2) * cl(26 - p.age);
+   const warm = sin(p.k) > 0;
+   pPos[pCount * 3] = p.x; pPos[pCount * 3 + 1] = p.y; pPos[pCount * 3 + 2] = p.z;
+   pCol[pCount * 4] = warm ? 0.89 : 0.45; pCol[pCount * 4 + 1] = warm ? 0.74 : 0.61; pCol[pCount * 4 + 2] = warm ? 0.32 : 0.34; pCol[pCount * 4 + 3] = a * 0.72;
+   pSize[pCount] = 0.095 * st.F;
+   pCount++;
+  }
+  pGeom.setDrawRange(0, pCount);
+  pPosAttr.needsUpdate = true;
+  pColAttr.needsUpdate = true;
+  pSizeAttr.needsUpdate = true;
+
+  // Pond water visibility
+  waterObj.visible = hyp(st.cx - pond.x, st.cz - pond.z) < 58;
+
+  renderer.clear(true, true, false);
+  renderer.render(scene, camera);
+ };
+}
+
+export function initRenderer() {
+ if (!layer.isConnected) cv.after(layer, overlay);
+ try {
+  st.paint = startThree();
+  console.log('Veil · Step 3 GPU-instanced forest, particles & lighting ready, rev:', THREE.REVISION);
+ } catch (err) {
+  console.error('Three.js init failed:', err);
+  st.paint = null;
+ }
+}
+
+export function draw() {
+ st.S = sin(st.yaw);
+ st.C = cos(st.yaw);
+ const target = st.cy + 1.03;
+ const theta = max(st.pitchCam, Math.asin(cl((0.18 - target) / st.range, -1, 1)));
+ st.sp = sin(theta);
+ st.cp = cos(theta);
+ st.D = st.range * st.cp;
+ st.cam = target + st.range * st.sp;
+ st.L = st.H * 0.54 - st.F * st.sp / st.cp;
+
+ if (st.paint) st.paint();
+
+ if (overlay.width !== cv.width || overlay.height !== cv.height) {
+  overlay.width = cv.width;
+  overlay.height = cv.height;
+ }
+ st.c = effects;
+ st.c.setTransform(cv.width / st.W, 0, 0, cv.height / st.H, 0, 0);
+ st.c.lineJoin = st.c.lineCap = 'round';
+ st.c.clearRect(0, 0, st.W, st.H);
+
  boarHUD();
  st.c = bg;
  placeHand();
