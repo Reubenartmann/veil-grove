@@ -5,6 +5,28 @@ import { adjustBoot, brambleCollide, canvasSword, collide, cord, cottageChest, d
 import { P, line, oval, poly } from './renderer.js';
 import { B, BOOTS, BREECHES, HOOD, IRON, IRON_BOOTS, IRON_BRACERS, IRON_CHEST, IRON_LEGS, SWORD, T, TUNIC, abs, alignedFrame, angle, bench, blendJoint, bone, boxes, chestItems, cl, cos, faceFrame, fungi, hyp, identity, items, joint, key, limb, max, mesh, min, mix, pi, pressed, prints, radialSamples, radius, sin, slashes, smooth, spring, st, stats, stepBox, tower, wind, worn } from './state.js';
 import { advect, cottageFloor, cottageView, fireFooting, firelight, grove, hearth, hillHeight, houseStep, hut, penCollide, pond, poolFloor, stove } from './world.js';
+import { CharacterAnimator } from './characterAnimator.js';
+import { getThreeContext } from './renderer.js';
+
+let playerAnimator = null;
+
+export function initPlayerAnimator(clips = {}) {
+  const rig = getThreeContext()?.rigs?.characterRig;
+  if (!rig) return null;
+  playerAnimator = new CharacterAnimator(rig, clips);
+  return playerAnimator;
+}
+
+export function triggerPlayerAttack() {
+  if (!playerAnimator) initPlayerAnimator();
+  return playerAnimator ? playerAnimator.requestAttack() : false;
+}
+
+export function stepPlayerAnimator(dt, state) {
+  if (!playerAnimator) initPlayerAnimator();
+  if (playerAnimator) playerAnimator.update(dt, state);
+}
+
 
 export const cycle = [
  [0,0,0,0],
