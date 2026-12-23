@@ -1,4 +1,4 @@
-// src/renderer.js - Step 1 Native Three.js r172 renderer: standard projectionMatrix * modelViewMatrix,
+// src/renderer.js - Step 2 GPU-Instanced Forest & GPU Particles renderer: standard projectionMatrix * modelViewMatrix,
 // split painterly GLSL ES 3.00 materials, THREE.Vector3 camera projection, bounding-sphere culling, and 2D HUD overlay.
 import * as THREE from 'three';
 import {
@@ -11,7 +11,7 @@ import {
  hillHeight, grove, treesAir, shadows, trailing,
  pond, waterMesh, hut, cottageParts, cottageView, rootRanges, airborne, treeOpacity,
 } from './world.js';
-import { avatar, ribbon, glints } from './player.js';
+import { avatar, ribbon } from './player.js';
 import { flock, boars, lambModel, forestBoar, boarHUD } from './creatures.js';
 import { placeHand } from './inventory.js';
 
@@ -1299,31 +1299,38 @@ void main(){
 const VS_FOLIAGE = `precision highp float;
 in vec3 position, rgb;
 in float leaf;
+in vec4 aPlace;
+in vec4 aSway;
+in vec4 aBreeze;
+in float aTreeY;
+in float aOpacity;
+in float aRootMode;
 uniform mat4 projectionMatrix, modelViewMatrix;
-uniform vec4 breeze, sway, place;
 uniform vec2 trailWind[4];
-uniform float clock, treeY, rootMode;
+uniform float clock;
 out highp vec3 worldPos;
 out mediump vec3 color;
 out highp float localY;
+out mediump float vOpacity;
+out vec4 vPlace;
 void main(){
- float size = length(place.zw);
+ float size = length(aPlace.zw);
  worldPos = position;
- if(rootMode > .5){
-  localY = worldPos.y - treeY;
+ if(aRootMode > .5){
+  localY = worldPos.y - aTreeY;
  }else{
-  worldPos.y = worldPos.y * size + treeY;
-  worldPos.xz = place.xy + mat2(place.z, place.w, -place.w, place.z) * (position.xz - vec2(6.35, 16.2));
+  worldPos.y = worldPos.y * size + aTreeY;
+  worldPos.xz = aPlace.xy + mat2(aPlace.z, aPlace.w, -aPlace.w, aPlace.z) * (position.xz - vec2(6.35, 16.2));
   localY = position.y * size;
  }
- vec2 local = worldPos.xz - place.xy;
- float phase = clock * sway.w + sway.z - dot(local, breeze.xy) * .49;
+ vec2 local = worldPos.xz - aPlace.xy;
+ float phase = clock * aSway.w + aSway.z - dot(local, aBreeze.xy) * .49;
  float blade = max(leaf, 0.);
  vec3 disp = vec3(0.);
- if(rootMode > .5){
+ if(aRootMode > .5){
   float flutter = sin(phase * 3.2 + localY * 4.0) + .37 * sin(phase * 5.1 + local.y * 2.2);
-  disp.xz += size * blade * breeze.w * (.24 + .21 * flutter) * breeze.xy;
-  disp.y += size * blade * (.045 + .17 * breeze.w) * flutter;
+  disp.xz += size * blade * aBreeze.w * (.24 + .21 * flutter) * aBreeze.xy;
+  disp.y += size * blade * (.045 + .17 * aBreeze.w) * flutter;
  }else{
   float drop = max(0., -leaf - .01), h = (position.y + drop) * .048333;
   float flutter = sin(phase * 3.2 + position.y * 4.0) + .37 * sin(phase * 5.1 + local.y * 2.2);
@@ -1333,15 +1340,17 @@ void main(){
    float u = clamp(drop / 13., 0., 1.);
    vec2 lag = mix(mix(trailWind[0], trailWind[1], smoothstep(0., .36, u)), mix(trailWind[2], trailWind[3], smoothstep(.64, 1., u)), smoothstep(.25, .78, u));
    float wave = sin(phase * .82 - drop * .74 + local.x * .71) + .38 * sin(phase * 1.45 - drop * 1.08 + local.y * .77);
-   vec2 driftV = lag * (.16 + .16 * u + .038 * wave) + vec2(-breeze.y, breeze.x) * (.021 + .041 * breeze.w) * wave;
+   vec2 driftV = lag * (.16 + .16 * u + .038 * wave) + vec2(-aBreeze.y, aBreeze.x) * (.021 + .041 * aBreeze.w) * wave;
    disp.xz += drop * driftV;
    disp.y += drop * dot(driftV, driftV) * .59;
   }
-  disp.xz += size * (flex * (1.77 * sway.xy + .24 * breeze.w * ripple * breeze.xy) + blade * breeze.w * (.24 + .21 * flutter) * breeze.xy);
-  disp.y += size * (blade * (.045 + .17 * breeze.w) * flutter - .315 * h * h * dot(sway.xy, sway.xy));
+  disp.xz += size * (flex * (1.77 * aSway.xy + .24 * aBreeze.w * ripple * aBreeze.xy) + blade * aBreeze.w * (.24 + .21 * flutter) * aBreeze.xy);
+  disp.y += size * (blade * (.045 + .17 * aBreeze.w) * flutter - .315 * h * h * dot(aSway.xy, aSway.xy));
  }
  color = rgb;
- if(rootMode < .5 && size < .7 && localY > 8. && rgb.g > rgb.r) color *= vec3(1.09, 1.055, .96);
+ if(aRootMode < .5 && size < .7 && localY > 8. && rgb.g > rgb.r) color *= vec3(1.09, 1.055, .96);
+ vOpacity = aOpacity;
+ vPlace = aPlace;
  gl_Position = projectionMatrix * modelViewMatrix * vec4(worldPos + disp, 1.);
 }`;
 const FS_FOLIAGE = `precision highp float;
@@ -1539,23 +1548,23 @@ vec3 applyFireAndInterior(vec3 col, vec3 worldPos, bool isTerrain, bool isCottag
 in highp vec3 worldPos;
 in mediump vec3 color;
 in highp float localY;
+in mediump float vOpacity;
+in vec4 vPlace;
 out vec4 fragColor;
-uniform vec4 place;
 uniform vec3 leftPrint, rightPrint;
-uniform mediump float opacity;
 void main(){
  vec2 p = worldPos.xz;
  float height = worldPos.y;
  float d = length(eye - worldPos);
- if(place.x == -14.8 && color.g > color.r &&
+ if(vPlace.x == -14.8 && color.g > color.r &&
     abs(player.x + 8.2) < 3.56 && abs(player.z + 4.8) < 3.11 && dot(p - player.xz, eye.xz - player.xz) > 0.) discard;
- if(place.x == -14.8 && color.g > color.r && player.x < -6.0 && player.z > 10.0){
+ if(vPlace.x == -14.8 && color.g > color.r && player.x < -6.0 && player.z > 10.0){
   vec3 sight = player + vec3(0., 1., 0.) - eye;
   float k = dot(worldPos - eye, sight) / dot(sight, sight);
   if(k < 1. && length(worldPos - eye - k * sight) < 1.32) discard;
  }
- if(place.x == -14.8 && color.g > color.r && d < 4.3 && fract(dot(floor(gl_FragCoord.xy), vec2(.7141, .3917))) > smoothstep(2.94, 4.3, d)) discard;
- if(opacity < .999 && fract(dot(floor(gl_FragCoord.xy), vec2(.75488, .56984))) > opacity) discard;
+ if(vPlace.x == -14.8 && color.g > color.r && d < 4.3 && fract(dot(floor(gl_FragCoord.xy), vec2(.7141, .3917))) > smoothstep(2.94, 4.3, d)) discard;
+ if(vOpacity < .999 && fract(dot(floor(gl_FragCoord.xy), vec2(.75488, .56984))) > vOpacity) discard;
  vec3 col = color;
  if(height < 2.) col *= 1. - .48 * max(footShade(worldPos - leftPrint), footShade(worldPos - rightPrint));
  vec3 ray = normalize(worldPos - eye);
@@ -1563,7 +1572,7 @@ void main(){
  float direct = canopyDirect(p, height, lightUV);
  float skyLight = smoothstep(6., 19., height);
  if(col.r > col.g * 1.09 && localY < 9.){
-  vec2 trunk = p - place.xy;
+  vec2 trunk = p - vPlace.xy;
   float litSide = smoothstep(-.47, .74, dot(normalize(trunk + .001), normalize(-slant)));
   direct *= .31 + .69 * litSide;
   col *= vec3(.79, .87, .91) + .12 * litSide;
@@ -1916,6 +1925,28 @@ void main(){
  color = rgb;
  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
 }`;
+const VS_PARTICLES = `precision highp float;
+in vec3 position;
+in vec4 aColor;
+in float aSize;
+uniform mat4 projectionMatrix, modelViewMatrix;
+out vec4 vColor;
+void main(){
+ vColor = aColor;
+ vec4 mv = modelViewMatrix * vec4(position, 1.);
+ gl_Position = projectionMatrix * mv;
+ gl_PointSize = clamp(aSize / max(0.25, -mv.z), 1.5, 64.0);
+}`;
+const FS_PARTICLES = `precision highp float;
+in vec4 vColor;
+out vec4 fragColor;
+void main(){
+ vec2 uv = gl_PointCoord * 2.0 - 1.0;
+ float r2 = dot(uv, uv);
+ if(r2 > 1.0) discard;
+ float soft = exp(-r2 * 2.8) * (1.0 - r2);
+ fragColor = vec4(vColor.rgb, vColor.a * soft);
+}`;
 const FS_SLASH = `precision highp float;
 in mediump vec3 color;
 out vec4 fragColor;
@@ -2140,61 +2171,117 @@ function startThree() {
  });
  scene.add(cottageGroup);
 
- // 5. Forest trees (oaks, saplings, willow)
+ // 5 & 6. GPU-Instanced Forest & Roots (3 canopy batches + 3 root batches)
  const oakVertCount = st.oak.length / 7;
  const oakGeom = makeGeom(oakBuf, true, 0, st.sapStart);
  const sapGeom = makeGeom(oakBuf, true, st.sapStart, st.willowStart - st.sapStart);
  const willowGeom = makeGeom(oakBuf, true, st.willowStart, oakVertCount - st.willowStart);
  const treeGroup = new THREE.Group();
- const treeMeshes = grove.map(([a, b, t, size], i) => {
-  const geom = i === willowIdx ? willowGeom : (size < 0.2 ? sapGeom : oakGeom);
-  const uniforms = {
+ const rootGroup = new THREE.Group();
+
+ const treeBuckets = { oak: [], sap: [], willow: [] };
+ grove.forEach((entry, i) => {
+  const [, , , size] = entry;
+  if (i === willowIdx) treeBuckets.willow.push(i);
+  else if (size < 0.2) treeBuckets.sap.push(i);
+  else treeBuckets.oak.push(i);
+ });
+
+ function makeInstancedFoliage(geom, indices, rootMode) {
+  const count = max(1, indices.length);
+  const iGeom = geom.clone();
+  const placeArr = new Float32Array(count * 4);
+  const swayArr = new Float32Array(count * 4);
+  const breezeArr = new Float32Array(count * 4);
+  const treeYArr = new Float32Array(count);
+  const opacityArr = new Float32Array(count);
+  const rootModeArr = new Float32Array(count).fill(rootMode);
+
+  for (let k = 0; k < indices.length; k++) {
+   const gi = indices[k];
+   const [a, b, t, size] = grove[gi];
+   placeArr[k * 4] = a; placeArr[k * 4 + 1] = b; placeArr[k * 4 + 2] = size * cos(t); placeArr[k * 4 + 3] = size * sin(t);
+   treeYArr[k] = hillHeight(a, b);
+   opacityArr[k] = 1;
+  }
+
+  const aPlace = new THREE.InstancedBufferAttribute(placeArr, 4).setUsage(THREE.StaticDrawUsage);
+  const aSway = new THREE.InstancedBufferAttribute(swayArr, 4).setUsage(THREE.DynamicDrawUsage);
+  const aBreeze = new THREE.InstancedBufferAttribute(breezeArr, 4).setUsage(THREE.DynamicDrawUsage);
+  const aTreeY = new THREE.InstancedBufferAttribute(treeYArr, 1).setUsage(THREE.StaticDrawUsage);
+  const aOpacity = new THREE.InstancedBufferAttribute(opacityArr, 1).setUsage(THREE.DynamicDrawUsage);
+  const aRootMode = new THREE.InstancedBufferAttribute(rootModeArr, 1).setUsage(THREE.StaticDrawUsage);
+
+  iGeom.setAttribute('aPlace', aPlace);
+  iGeom.setAttribute('aSway', aSway);
+  iGeom.setAttribute('aBreeze', aBreeze);
+  iGeom.setAttribute('aTreeY', aTreeY);
+  iGeom.setAttribute('aOpacity', aOpacity);
+  iGeom.setAttribute('aRootMode', aRootMode);
+
+  const mat = makeMat(VS_FOLIAGE, FS_FOLIAGE, {
    ...commonU,
    trailWind: u.trailWind,
    leftPrint: u.leftPrint,
    rightPrint: u.rightPrint,
-   sway: { value: new THREE.Vector4() },
-   breeze: { value: new THREE.Vector4() },
-   place: { value: new THREE.Vector4(a, b, size * cos(t), size * sin(t)) },
-   treeY: { value: hillHeight(a, b) },
-   rootMode: { value: 0 },
-   opacity: { value: 1 },
-  };
-  const meshObj = new THREE.Mesh(geom, makeMat(VS_FOLIAGE, FS_FOLIAGE, uniforms));
-  meshObj.userData.uniforms = uniforms;
-  meshObj.frustumCulled = false;
-  meshObj.renderOrder = 4;
-  treeGroup.add(meshObj);
-  return meshObj;
- });
+  });
+  const inst = new THREE.InstancedMesh(iGeom, mat, indices.length);
+  inst.frustumCulled = false;
+  inst.renderOrder = rootMode ? 5 : 4;
+  inst.count = indices.length;
+  inst.userData = { indices, aSway, aBreeze, aOpacity };
+  return inst;
+ }
+
+ const treeInstanced = [
+  makeInstancedFoliage(oakGeom, treeBuckets.oak, 0),
+  makeInstancedFoliage(sapGeom, treeBuckets.sap, 0),
+  makeInstancedFoliage(willowGeom, treeBuckets.willow, 0),
+ ];
+ for (const inst of treeInstanced) treeGroup.add(inst);
  scene.add(treeGroup);
 
- // 6. Per-tree terrain-hugging roots
- const rootGroup = new THREE.Group();
- const rootMeshes = grove.map(([a, b, t, size], i) => {
-  const rng = rootRanges[i];
-  const uniforms = {
-   ...commonU,
-   trailWind: u.trailWind,
-   leftPrint: u.leftPrint,
-   rightPrint: u.rightPrint,
-   sway: { value: new THREE.Vector4() },
-   breeze: { value: new THREE.Vector4() },
-   place: { value: new THREE.Vector4(a, b, size * cos(t), size * sin(t)) },
-   treeY: { value: hillHeight(a, b) },
-   rootMode: { value: 1 },
-   opacity: { value: 1 },
-  };
-  const meshObj = new THREE.Mesh(makeGeom(rootBuf, true, rng.start, rng.count), makeMat(VS_FOLIAGE, FS_FOLIAGE, uniforms));
-  meshObj.userData.uniforms = uniforms;
-  meshObj.frustumCulled = false;
-  meshObj.renderOrder = 5;
-  rootGroup.add(meshObj);
-  return meshObj;
- });
+ const rootInstanced = [];
+ for (const [key, indices] of Object.entries(treeBuckets)) {
+  if (!indices.length) continue;
+  const firstRng = rootRanges[indices[0]];
+  const rootGeom = makeGeom(rootBuf, true, firstRng.start, firstRng.count);
+  const inst = makeInstancedFoliage(rootGeom, indices, 1);
+  rootGroup.add(inst);
+  rootInstanced.push(inst);
+ }
  scene.add(rootGroup);
 
- // 7. Procedural Sky Dome (fullscreen quad at z/w = 0.9998)
+ // GPU Particle System (dust, combat sparks, pollen, falling leaves)
+ const MAX_PARTICLES = 600;
+ const pPos = new Float32Array(MAX_PARTICLES * 3);
+ const pCol = new Float32Array(MAX_PARTICLES * 4);
+ const pSize = new Float32Array(MAX_PARTICLES);
+ const pGeom = new THREE.BufferGeometry();
+ const pPosAttr = new THREE.BufferAttribute(pPos, 3).setUsage(THREE.DynamicDrawUsage);
+ const pColAttr = new THREE.BufferAttribute(pCol, 4).setUsage(THREE.DynamicDrawUsage);
+ const pSizeAttr = new THREE.BufferAttribute(pSize, 1).setUsage(THREE.DynamicDrawUsage);
+ pGeom.setAttribute('position', pPosAttr);
+ pGeom.setAttribute('aColor', pColAttr);
+ pGeom.setAttribute('aSize', pSizeAttr);
+ pGeom.setDrawRange(0, 0);
+ const particlePoints = new THREE.Points(
+  pGeom,
+  new THREE.ShaderMaterial({
+   glslVersion: THREE.GLSL3,
+   vertexShader: VS_PARTICLES,
+   fragmentShader: FS_PARTICLES,
+   uniforms: {},
+   transparent: true,
+   depthWrite: false,
+   blending: THREE.AdditiveBlending,
+  })
+ );
+ particlePoints.frustumCulled = false;
+ particlePoints.renderOrder = 9;
+ scene.add(particlePoints);
+
+ // 7. Procedural Sky Dome // 7. Procedural Sky Dome (fullscreen quad at z/w = 0.9998)
  const skyObj = new THREE.Mesh(
   makeGeom(liveBuf, false, 0, 6),
   makeMat(VS_SKY, FS_SKY, { grain: u.grain, eye: u.eye, axes: u.axes, scale: u.scale, tilt: u.tilt, horizon: u.horizon, clock: u.clock }, { depthWrite: false })
@@ -2356,73 +2443,26 @@ function startThree() {
   }
   smokeObj.visible = nearHut && visibleParts.some(o => o.tag === 'roof');
 
-  // Trees & roots wind sway & dithering opacity
-  for (let i = 0; i < grove.length; i++) {
-   const [a, b, , size] = grove[i];
-   const opacity = treeOpacity(a, b, size);
-   const visible = opacity >= 0.005;
-   const tm = treeMeshes[i], rm = rootMeshes[i];
-   tm.visible = visible;
-   rm.visible = visible;
-   if (!visible) continue;
-   const w = treesAir[i];
-   tm.userData.uniforms.sway.value.set(w.east.x, w.north.x, w.phase, 1.38 + 0.26 * w.rate);
-   tm.userData.uniforms.breeze.value.set(w.dx, w.dz, 0, w.force);
-   tm.userData.uniforms.opacity.value = opacity;
-   rm.userData.uniforms.sway.value.set(w.east.x, w.north.x, w.phase, 1.38 + 0.26 * w.rate);
-   rm.userData.uniforms.breeze.value.set(w.dx, w.dz, 0, w.force);
-   rm.userData.uniforms.opacity.value = opacity;
+  // GPU-instanced trees & roots wind sway + opacity dithering
+  for (const inst of [...treeInstanced, ...rootInstanced]) {
+   const { indices, aSway, aBreeze, aOpacity } = inst.userData;
+   for (let k = 0; k < indices.length; k++) {
+    const gi = indices[k];
+    const [a, b, , size] = grove[gi];
+    const opacity = treeOpacity(a, b, size);
+    aOpacity.setX(k, opacity < 0.005 ? 0 : opacity);
+    const w = treesAir[gi];
+    aSway.setXYZW(k, w.east.x, w.north.x, w.phase, 1.38 + 0.26 * w.rate);
+    aBreeze.setXYZW(k, w.dx, w.dz, 0, w.force);
+   }
+   aSway.needsUpdate = true;
+   aBreeze.needsUpdate = true;
+   aOpacity.needsUpdate = true;
   }
 
-  // Pond water visibility
-  waterObj.visible = hyp(st.cx - pond.x, st.cz - pond.z) < 58;
-
-  renderer.clear(true, true, false);
-  renderer.render(scene, camera);
- };
-}
-
-export function initRenderer() {
- if (!layer.isConnected) cv.after(layer, overlay);
- try {
-  st.paint = startThree();
-  console.log('Veil · Step 1 Three.js native projection & split shaders ready, rev:', THREE.REVISION);
- } catch (err) {
-  console.error('Three.js init failed:', err);
-  st.paint = null;
- }
-}
-
-export function draw() {
- st.S = sin(st.yaw);
- st.C = cos(st.yaw);
- const target = st.cy + 1.03;
- const theta = max(st.pitchCam, Math.asin(cl((0.18 - target) / st.range, -1, 1)));
- st.sp = sin(theta);
- st.cp = cos(theta);
- st.D = st.range * st.cp;
- st.cam = target + st.range * st.sp;
- st.L = st.H * 0.54 - st.F * st.sp / st.cp;
-
- if (st.paint) st.paint();
-
- if (overlay.width !== cv.width || overlay.height !== cv.height) {
-  overlay.width = cv.width;
-  overlay.height = cv.height;
- }
- st.c = effects;
- st.c.setTransform(cv.width / st.W, 0, 0, cv.height / st.H, 0, 0);
- st.c.lineJoin = st.c.lineCap = 'round';
- st.c.clearRect(0, 0, st.W, st.H);
-
- for (const p of st.dust) {
-  const q = P(p.x, p.y, p.z), r = q[2] * (0.035 + 0.14 * p.t);
-  st.c.globalAlpha = 0.66 * (1 - p.t / 0.48);
-  oval(q, r, r * 0.72, '#fff6d6');
- }
- st.c.globalAlpha = 1;
- glints();
- airborne();
+  // GPU particle batch (dust, combat sparks, floating pollen, falling leaves)
+  let pCount = 0;
+ 
  boarHUD();
  st.c = bg;
  placeHand();
