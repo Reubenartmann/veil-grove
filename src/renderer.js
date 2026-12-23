@@ -1,16 +1,9 @@
 // src/renderer.js - Step 2 GPU-Instanced Forest & GPU Particles renderer: standard projectionMatrix * modelViewMatrix,
 // split painterly GLSL ES 3.00 materials, THREE.Vector3 camera projection, bounding-sphere culling, and 2D HUD overlay.
 import * as THREE from 'three';
-import {
- st, cv, bg, sin, cos, pi, abs, min, max, hyp, cl, mix, rnd,
- boxes, berry, mesh, faceFrame, prints, woolShadows, fungi,
- willowIdx, wind, seedAir,
-} from './state.js';
+import { st, cv, bg, sin, cos, pi, abs, min, max, hyp, cl, mix, rnd, boxes, berry, mesh, faceFrame, prints, woolShadows, fungi, willowIdx, wind, seedAir, pollen, fallen } from './state.js';
 import { stone, quad } from './objects.js';
-import {
- hillHeight, grove, treesAir, shadows, trailing,
- pond, waterMesh, hut, cottageParts, cottageView, rootRanges, treeOpacity,
-} from './world.js';
+import { hillHeight, grove, treesAir, shadows, trailing, pond, waterMesh, hut, cottageParts, cottageView, rootRanges, treeOpacity } from './world.js';
 import { avatar, ribbon } from './player.js';
 import { flock, boars, lambModel, forestBoar, boarHUD } from './creatures.js';
 import { placeHand } from './inventory.js';
