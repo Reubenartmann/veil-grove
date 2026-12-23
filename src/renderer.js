@@ -1931,11 +1931,9 @@ void main(){
  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
 }`;
 const VS_PARTICLES = `precision highp float;
-in vec3 position;
-in vec4 aColor;
-in float aSize;
-uniform mat4 projectionMatrix, modelViewMatrix;
-out vec4 vColor;
+attribute vec4 aColor;
+attribute float aSize;
+varying vec4 vColor;
 void main(){
  vColor = aColor;
  vec4 mv = modelViewMatrix * vec4(position, 1.);
@@ -1943,14 +1941,13 @@ void main(){
  gl_PointSize = clamp(aSize / max(0.25, -mv.z), 1.5, 64.0);
 }`;
 const FS_PARTICLES = `precision highp float;
-in vec4 vColor;
-out vec4 fragColor;
+varying vec4 vColor;
 void main(){
  vec2 uv = gl_PointCoord * 2.0 - 1.0;
  float r2 = dot(uv, uv);
  if(r2 > 1.0) discard;
  float soft = exp(-r2 * 2.8) * (1.0 - r2);
- fragColor = vec4(vColor.rgb, vColor.a * soft);
+ gl_FragColor = vec4(vColor.rgb, vColor.a * soft);
 }`;
 const FS_SLASH = `precision highp float;
 in mediump vec3 color;
@@ -2325,7 +2322,6 @@ function startThree() {
  const particlePoints = new THREE.Points(
   pGeom,
   new THREE.ShaderMaterial({
-   glslVersion: THREE.GLSL3,
    vertexShader: VS_PARTICLES,
    fragmentShader: FS_PARTICLES,
    uniforms: {},
@@ -2423,9 +2419,9 @@ function startThree() {
   composer.addPass(renderPass);
   bloomPass = new UnrealBloomPass(
    new THREE.Vector2(max(1, cv.width), max(1, cv.height)),
-   0.22, // subtle strength to preserve Ghibli palette
-   0.45, // radius
-   0.86  // high threshold so only bright embers/glints bloom
+   0.14, // gentle bloom so the Ghibli palette stays rich
+   0.4,  // radius
+   0.92  // high threshold so only bright embers/glints bloom
   );
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
