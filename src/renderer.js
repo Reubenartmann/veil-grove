@@ -2004,7 +2004,7 @@ export function setEquipmentSlot(slotName, visible) {
  slots[slotName].visible = Boolean(visible);
 }
 
-export function setBloomStrength(strength = 0.22) {
+export function setBloomStrength(strength = 0.0) {
  if (!threeCtx?.post) return;
  threeCtx.post.bloomStrength = max(0, strength);
  if (threeCtx.post.bloomPass) {
@@ -2404,33 +2404,8 @@ function startThree() {
  }
  scene.add(characterRig);
 
- // Step 4: Optional post-processing composer (subtle selective bloom for embers, glints & eyes)
- let composer = null;
- let bloomPass = null;
- const postState = { enabled: false, bloomStrength: 0.22, bloomPass: null };
- try {
-  const rt = new THREE.WebGLRenderTarget(max(1, cv.width), max(1, cv.height), {
-   type: THREE.HalfFloatType,
-   samples: 0,
-  });
-  composer = new EffectComposer(renderer, rt);
-  const renderPass = new RenderPass(scene, camera);
-  renderPass.clear = false;
-  composer.addPass(renderPass);
-  bloomPass = new UnrealBloomPass(
-   new THREE.Vector2(max(1, cv.width), max(1, cv.height)),
-   0.14, // gentle bloom so the Ghibli palette stays rich
-   0.4,  // radius
-   0.92  // high threshold so only bright embers/glints bloom
-  );
-  composer.addPass(bloomPass);
-  composer.addPass(new OutputPass());
-  postState.bloomPass = bloomPass;
-  postState.enabled = true;
- } catch (_) {
-  composer = null;
-  postState.enabled = false;
- }
+ // Step 4: Direct Three.js render path (avoids EffectComposer feedback/alpha whiteout on transparent overlay)
+ const postState = { enabled: false, bloomStrength: 0.0, bloomPass: null };
 
  threeCtx = {
   renderer, scene, camera, uniforms: u,
@@ -2445,7 +2420,6 @@ function startThree() {
   if (layer.width !== cv.width || layer.height !== cv.height) {
    renderer.setPixelRatio(1);
    renderer.setSize(cv.width, cv.height, false);
-   if (composer) composer.setSize(cv.width, cv.height);
   }
 
   const [eyeX, eyeY, eyeZ] = syncCamera(camera);
@@ -2610,11 +2584,7 @@ function startThree() {
   characterRig.rotation.y = st.yaw || 0;
 
   renderer.clear(true, true, false);
-  if (postState.enabled && composer && postState.bloomStrength > 0.001) {
-   composer.render();
-  } else {
-   renderer.render(scene, camera);
-  }
+  renderer.render(scene, camera);
  };
 }
 
