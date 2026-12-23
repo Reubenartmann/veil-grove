@@ -1,9 +1,21 @@
 // src/renderer.js - Step 2 GPU-Instanced Forest & GPU Particles renderer: standard projectionMatrix * modelViewMatrix,
 // split painterly GLSL ES 3.00 materials, THREE.Vector3 camera projection, bounding-sphere culling, and 2D HUD overlay.
 import * as THREE from 'three';
-import { st, cv, bg, sin, cos, pi, abs, min, max, hyp, cl, mix, rnd, boxes, berry, mesh, faceFrame, prints, woolShadows, fungi, willowIdx, wind, seedAir, pollen, fallen } from './state.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import {
+ st, cv, bg, sin, cos, pi, abs, min, max, hyp, cl, mix, rnd,
+ boxes, berry, mesh, faceFrame, prints, woolShadows, fungi,
+ willowIdx, wind, seedAir, pollen, fallen,
+} from './state.js';
 import { stone, quad } from './objects.js';
-import { hillHeight, grove, treesAir, shadows, trailing, pond, waterMesh, hut, cottageParts, cottageView, rootRanges, treeOpacity } from './world.js';
+import {
+ hillHeight, grove, treesAir, shadows, trailing,
+ pond, waterMesh, hut, cottageParts, cottageView, rootRanges, treeOpacity,
+} from './world.js';
 import { avatar, ribbon } from './player.js';
 import { flock, boars, lambModel, forestBoar, boarHUD } from './creatures.js';
 import { placeHand } from './inventory.js';
@@ -1951,6 +1963,58 @@ void main(){
  fragColor = vec4(mix(hue, vec3(1., 1., .985), u > 1. ? .63 : core), color.r * light);
 }`;
 
+const _gltfLoader = new GLTFLoader();
+const _gltfCache = new Map();
+
+// Load an optional Blender .glb asset from assets/ with caching and safe no-op fallback.
+export function loadPropGLB(url, onLoaded) {
+ if (!url) return Promise.resolve(null);
+ if (_gltfCache.has(url)) {
+  const cached = _gltfCache.get(url);
+  if (onLoaded && cached) onLoaded(cached.clone(true));
+  return Promise.resolve(cached ? cached.clone(true) : null);
+ }
+ return new Promise(resolve => {
+  _gltfLoader.load(
+   url,
+   gltf => {
+    const root = gltf.scene || gltf.scenes?.[0] || null;
+    if (root) {
+     root.traverse(obj => {
+      if (obj.isMesh) {
+       obj.castShadow = true;
+       obj.receiveShadow = true;
+      }
+     });
+     _gltfCache.set(url, root);
+     if (onLoaded) onLoaded(root.clone(true));
+    }
+    resolve(root ? root.clone(true) : null);
+   },
+   undefined,
+   () => {
+    _gltfCache.set(url, null);
+    resolve(null);
+   }
+  );
+ });
+}
+
+// Toggle modular equipment slots (e.g. 'blueLinen', 'leatherIron', 'starterSword', 'woodsStaff') on the character rig.
+export function setEquipmentSlot(slotName, visible) {
+ const slots = threeCtx?.rigs?.armourSlots;
+ if (!slots || !slots[slotName]) return;
+ slots[slotName].visible = Boolean(visible);
+}
+
+export function setBloomStrength(strength = 0.22) {
+ if (!threeCtx?.post) return;
+ threeCtx.post.bloomStrength = max(0, strength);
+ if (threeCtx.post.bloomPass) {
+  threeCtx.post.bloomPass.strength = threeCtx.post.bloomStrength;
+ }
+}
+
 let threeCtx = null;
 const _projVec = new THREE.Vector3();
 const _viewVec = new THREE.Vector3();
@@ -2328,10 +2392,56 @@ function startThree() {
  ribbonObj.renderOrder = 10;
  scene.add(ribbonObj);
 
+ // Step 4: Modular character hierarchy & equipment slots (ready for SkinnedMesh / .glb swaps)
+ const characterRig = new THREE.Group();
+ characterRig.name = 'wandererRig';
+ const armourSlots = {
+  blueLinen: new THREE.Group(),
+  leatherIron: new THREE.Group(),
+  starterSword: new THREE.Group(),
+  woodsStaff: new THREE.Group(),
+ };
+ for (const [k, g] of Object.entries(armourSlots)) {
+  g.name = 'equip_' + k;
+  g.visible = k === 'blueLinen';
+  characterRig.add(g);
+ }
+ scene.add(characterRig);
+
+ // Step 4: Optional post-processing composer (subtle selective bloom for embers, glints & eyes)
+ let composer = null;
+ let bloomPass = null;
+ const postState = { enabled: false, bloomStrength: 0.22, bloomPass: null };
+ try {
+  const rt = new THREE.WebGLRenderTarget(max(1, cv.width), max(1, cv.height), {
+   type: THREE.HalfFloatType,
+   samples: 0,
+  });
+  composer = new EffectComposer(renderer, rt);
+  const renderPass = new RenderPass(scene, camera);
+  renderPass.clear = false;
+  composer.addPass(renderPass);
+  bloomPass = new UnrealBloomPass(
+   new THREE.Vector2(max(1, cv.width), max(1, cv.height)),
+   0.22, // subtle strength to preserve Ghibli palette
+   0.45, // radius
+   0.86  // high threshold so only bright embers/glints bloom
+  );
+  composer.addPass(bloomPass);
+  composer.addPass(new OutputPass());
+  postState.bloomPass = bloomPass;
+  postState.enabled = true;
+ } catch (_) {
+  composer = null;
+  postState.enabled = false;
+ }
+
  threeCtx = {
   renderer, scene, camera, uniforms: u,
   groups: { cottageGroup, treeGroup, rootGroup },
   meshes: { terrainObj, liveOpaqueObj, meadowAll, meadowBefore, meadowAfter, meadowTarget, skyObj, waterObj, glowShells, smokeObj, ribbonObj },
+  rigs: { characterRig, armourSlots },
+  post: postState,
   materials: { terrainMat: terrainObj.material, meadowMat, meadowHiMat, actorMat: liveOpaqueObj.material, cottageMat, doorMat, waterMat: waterObj.material, skyMat: skyObj.material, smokeMat: smokeObj.material, ribbonMat: ribbonObj.material },
  };
 
@@ -2339,6 +2449,7 @@ function startThree() {
   if (layer.width !== cv.width || layer.height !== cv.height) {
    renderer.setPixelRatio(1);
    renderer.setSize(cv.width, cv.height, false);
+   if (composer) composer.setSize(cv.width, cv.height);
   }
 
   const [eyeX, eyeY, eyeZ] = syncCamera(camera);
@@ -2453,7 +2564,7 @@ function startThree() {
    aOpacity.needsUpdate = true;
   }
 
-  // GPU p  // GPU particle batch (dust, combat sparks, floating pollen, falling leaves)
+  // GPU particle batch (dust, combat sparks, floating pollen, falling leaves)
   let pCount = 0;
   const sparks = st.sparks || [];
   for (const p of st.dust) {
@@ -2499,8 +2610,15 @@ function startThree() {
   // Pond water visibility
   waterObj.visible = hyp(st.cx - pond.x, st.cz - pond.z) < 58;
 
+  characterRig.position.set(st.x, st.y, st.z);
+  characterRig.rotation.y = st.yaw || 0;
+
   renderer.clear(true, true, false);
-  renderer.render(scene, camera);
+  if (postState.enabled && composer && postState.bloomStrength > 0.001) {
+   composer.render();
+  } else {
+   renderer.render(scene, camera);
+  }
  };
 }
 
@@ -2508,7 +2626,7 @@ export function initRenderer() {
  if (!layer.isConnected) cv.after(layer, overlay);
  try {
   st.paint = startThree();
-  console.log('Veil · Step 3 GPU-instanced forest, particles & lighting ready, rev:', THREE.REVISION);
+  console.log('Veil · Step 4 character rig, GLTFLoader & post-processing ready, rev:', THREE.REVISION);
  } catch (err) {
   console.error('Three.js init failed:', err);
   st.paint = null;
