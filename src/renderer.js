@@ -1,11 +1,11 @@
 // src/renderer.js - Step 2 GPU-Instanced Forest & GPU Particles renderer: standard projectionMatrix * modelViewMatrix,
 // split painterly GLSL ES 3.00 materials, THREE.Vector3 camera projection, bounding-sphere culling, and 2D HUD overlay.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import {
  st, cv, bg, sin, cos, pi, abs, min, max, hyp, cl, mix, rnd,
  boxes, berry, mesh, faceFrame, prints, woolShadows, fungi,
