@@ -287,7 +287,7 @@ export const st = {
  gesture: null,
  grace: undefined,
  ground: undefined,
- gust: front(4.5,1),
+ gust: null,
  headRoll: undefined,
  headwear: HOOD,
  healingTime: 0,

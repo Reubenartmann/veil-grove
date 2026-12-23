@@ -1,14 +1,14 @@
 // src/renderer.js - Phase 1 Three.js r172 renderer, painterly GLSL ES 3.00 shaders, 2D FX overlay, and Canvas2D fallback.
 import * as THREE from 'three';
 import {
- st, cv, bg, sin, cos, pi, abs, min, max, hyp, cl, mix, rnd, smooth, bone, identity,
+ st, cv, bg, sin, cos, pi, abs, min, max, hyp, cl, mix, angle, rnd, smooth, bone, identity,
  T, stepBox, tower, boxes, bench, berry, mint,
  mesh, faceFrame, prints, woolShadows, fungi,
  willowIdx, wind, seedAir,
 } from './state.js';
 import {
  brambles, rocks, logs, drawTable, canvasRock, lowDetailLog,
- helmStand, ironHelm, canvasSword, cottageChest, stone, quad,
+ helmStand, ironHelm, canvasSword, cottageChest, stone, quad, gapTo, onTop,
 } from './objects.js';
 import {
  hillHeight, grove, treesAir, shadows, trailing, stands,
@@ -841,6 +841,8 @@ function startThree() {
  renderer.sortObjects = false;
  renderer.toneMapping = THREE.NoToneMapping;
  renderer.setClearColor(0x000000, 0);
+ renderer.setPixelRatio(1);
+ renderer.setSize(cv.width, cv.height, false);
 
  const scene = new THREE.Scene();
  const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 400);
@@ -895,6 +897,7 @@ function startThree() {
 
  // Partial GPU upload hook used by harvest() and returnItem() in src/inventory.js.
  st.updateField = (a, b) => {
+  if (b <= a) return;
   meadowBuf.clearUpdateRanges();
   meadowBuf.addUpdateRange(a, b - a);
   meadowBuf.needsUpdate = true;
@@ -1040,9 +1043,8 @@ function startThree() {
 
  return function paintFrame() {
   if (layer.width !== cv.width || layer.height !== cv.height) {
-   const dpr = cv.width / max(1, st.W);
-   renderer.setPixelRatio(dpr);
-   renderer.setSize(st.W, st.H, true);
+   renderer.setPixelRatio(1);
+   renderer.setSize(cv.width, cv.height, false);
   }
 
   const eyeX = st.cx - st.D * st.S;
@@ -1099,9 +1101,11 @@ function startThree() {
   const opaque = st.cursor / 6;
   ribbon();
 
-  liveBuf.clearUpdateRanges();
-  liveBuf.addUpdateRange(0, st.cursor);
-  liveBuf.needsUpdate = true;
+  if (st.cursor > 0) {
+   liveBuf.clearUpdateRanges();
+   liveBuf.addUpdateRange(0, st.cursor);
+   liveBuf.needsUpdate = true;
+  }
 
   liveOpaqueGeom.setDrawRange(end, max(0, opaque - end));
   liveOpaqueObj.visible = opaque > end;

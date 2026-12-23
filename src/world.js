@@ -1,5 +1,5 @@
 // src/world.js - Terrain, paths, sheep paddock, willow pond, Foxglove Cottage, hearth fire, wind, trees, and roots.
-import { canvasRock, fieldstone, loft, logHeight, logs, nearestLog, poolLogs, quad, rockRadius, rocks, stoneLevel, vertex } from './objects.js';
+import { canvasRock, fieldstone, loft, logHeight, logs, nearestLog, poolLogs, quad, ridge, rockRadius, rocks, stoneLevel, vertex } from './objects.js';
 import { P, line, oval, poly } from './renderer.js';
 import { abs, bone, boughs, buds, cl, cos, crowns, currentAir, fallen, hyp, identity, joint, max, mesh, min, mix, pi, pollen, rnd, seedAir, sin, smooth, spring, st, treeX, treeZ, twigs, willowArms, willowFalls, willowIdx, willowTips, wind } from './state.js';
 
@@ -1467,14 +1467,15 @@ export function buildTerrain(){
 
 export function initWorld() {
  st.gust = front(4.5, 1);
- const ridge = [[56.7,36.5,2.25,1.28],[58.8,33.6,3.32,1.44],[59.2,30.4,1.53,.91],
+ ridge.length = 0;
+ ridge.push(...[[56.7,36.5,2.25,1.28],[58.8,33.6,3.32,1.44],[59.2,30.4,1.53,.91],
  [57.6,27.8,1.18,.82],[53.5,38.6,1.33,.95],[48.3,37.4,.92,.67],[49,26.9,.88,.69],
  [45.6,33.8,1.07,.71]].map(([x,z,rise,size],idx)=>{
  const src=rocks[idx%2?2:1],base=hillHeight(x,z),h=base+rise,a=idx*2.4;
  return {x,z,name:'Hollow stone',h,base,jumpOnly:rise>1.9,col:idx%2?0x829190:0x929c94,
   ring:src.ring.map(([u,v])=>[size*(u*cos(a)-v*sin(a)),size*(v*cos(a)+u*sin(a))]),
   bands:[[1,0],...src.bands.map(([k,t])=>[k,(base-.2+(rise+.2)*t)/h])]}
-});
+}));
  rocks.push(...ridge);
  for (const o of [...rocks, ...shoreStones]) {
   o.edges = o.ring.map(([a, b], i) => {
@@ -1483,6 +1484,11 @@ export function initWorld() {
   });
   o.extent = max(...o.ring.map(p => hyp(...p)));
  }
+ poolLogs.length = 0;
+ poolLogs.push(...[[pond.x-2.60,pond.z-2.28,.58,1.50,.26,1],[pond.x+1.75,pond.z+2.58,-.34,1.42,.23,0]].map(([x,z,a,l,r,id])=>({
+ x,z,l,r,id,c:cos(a),s:sin(a),log:true,wet:true,heights:new Float32Array(401*161),
+ point:logs[0].point
+})));
  logs.push(...poolLogs);
  st.oak = grow();
  for (let i = 1; i <= 21; i++) releaseLeaf(i * 13, true);

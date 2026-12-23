@@ -1,6 +1,6 @@
 // src/objects.js - Props, boulders, logs, brambles, bench, weapons, chest, undergrowth, and surface grounding.
 import { boars } from './creatures.js';
-import { brass, ironInside, ironSteel, leathWarm, onTable } from './player.js';
+import { brass, ironBright, ironDark, ironInside, ironSteel, leathWarm, onTable } from './player.js';
 import { P, line, oval, poly } from './renderer.js';
 import { T, abs, bench, berry, bone, chestItems, cl, cos, fungi, hyp, identity, limb, max, mesh, min, mint, mix, pi, radius, rnd, sin, smooth, st, tower, willowIdx } from './state.js';
 import { fireFooting, grove, hearth, hearthGeometry, hillHeight, houseChest, hut, lakeDist, lakePoint, pathDist, pen, penDist, penWorld, pond, poolFloor, poolGeometry, sampleTreeGrid, stands } from './world.js';
@@ -26,15 +26,14 @@ export const rocks = [
   bands:[[1,0],[.965,.16],[.935,.63],[.897,.83],[.80,.969],[.743,1]]}
 ];
 
+export const ridge = [];
+
 export const logs = [[-14.8,6.2,0.72,1.95,0.3,0],[14.6,-0.2,-0.58,2.35,0.43,1],[-3.4,-14.2,0.18,2.9,0.55,2],[15.6,12.6,0.82,2.15,0.37,0],[-16.8,-14.8,1.15,2.2,0.43,1],[27.2,12.4,-0.42,2.45,0.47,2]].map(([x,z,a,l,r,id])=>({
  x,z,l,r,id,c:cos(a),s:sin(a),log:true,heights:new Float32Array(401*161),
  point(u,h,v){const px=this.x+u*this.c-v*this.s,pz=this.z+u*this.s+v*this.c;return [px,h+(this.wet?0:hillHeight(px,pz)),pz]}
 }));
 
-export const poolLogs = [[pond.x-2.60,pond.z-2.28,.58,1.50,.26,1],[pond.x+1.75,pond.z+2.58,-.34,1.42,.23,0]].map(([x,z,a,l,r,id])=>({
- x,z,l,r,id,c:cos(a),s:sin(a),log:true,wet:true,heights:new Float32Array(401*161),
- point:logs[0].point
-}));
+export const poolLogs = [];
 
 export function vertex(p,col,l){
  mesh[st.cursor++]=p[0];mesh[st.cursor++]=p[1];mesh[st.cursor++]=p[2];
@@ -186,15 +185,15 @@ export function startRock(o,dir,power){
  const high=o.jumpOnly,into=st.vx*nx+st.vz*nz,aim=power*(nx*sin(dir)+nz*cos(dir));
  if(gap<.01||gap>extent*(1/o.bands[o.bands.length-1][0]-1)+(high?.62:.51))return false;
  if(high){
-  if(st.ground||!st.canGrab||st.vy< -6.8||y<o.h-2.23||st.vy>1.7&&y<o.h-1.95)return false;
+  if(st.ground||!st.canGrab||st.vy< -6.8||st.y<o.h-2.23||st.vy>1.7&&st.y<o.h-1.95)return false;
   if(aim<-.05||nx*sin(st.face)+nz*cos(st.face)<.14||aim<.1&&into<.3&&gap>.95)return false
- }else if(!st.ground||st.windup>0||st.braking||y>(o.base||0)+.29||aim<.13||into<.1)return false;
+ }else if(!st.ground||st.windup>0||st.braking||st.y>(o.base||0)+.29||aim<.13||into<.1)return false;
  const lateral=st.vx*nz-st.vz*nx,angleIn=cl(Math.atan2(lateral,max(into,aim*4,.5)),-.91,.91);
  const side=angleIn<0?-1:1,oblique=smooth(.15,1.08,abs(angleIn)),first=oblique>.18?side:sin(st.phase)>0?-1:1;
- const base=high?o.h-T:y,hang=high?cl((base-y+.12)/.91):0,end=cl(lateral*.075,-.21,.21);
+ const base=high?o.h-T:st.y,hang=high?cl((base-st.y+.12)/.91):0,end=cl(lateral*.075,-.21,.21);
  st.climb={box:o,rock:true,extent,span:.72,base,high,nx,nz,along:0,angleIn,oblique,side,first,
-   start:st.time,startDepth:-gap,entry:st.face,entryY:y,end,velocity:max(1,hyp(st.vx,st.vz)),
-   t:0,weight:0,fold:0,catchLoad:0,press:0,twist:0,height:y+1,hang,
+   start:st.time,startDepth:-gap,entry:st.face,entryY:st.y,end,velocity:max(1,hyp(st.vx,st.vz)),
+   t:0,weight:0,fold:0,catchLoad:0,press:0,twist:0,height:st.y+1,hang,
    duration:high?.85+.34*hang:.64+.163*(o.h-(o.base||0))-.06*oblique,plant:end*.53+.13*first};
  st.canGrab=st.ground=st.braking=false;st.vx=st.vz=st.vy=st.grace=st.hold=st.skid=st.buffer=0;
  return true

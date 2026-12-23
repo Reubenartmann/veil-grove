@@ -380,31 +380,31 @@ export function tick(dt){
 
 export function advance(dt){
  if(st.climb)cancelCombo();
- if(ground&&st.speed>.79&&hyp(st.vx,st.vz)>4.9){
+ if(st.ground&&st.speed>.79&&hyp(st.vx,st.vz)>4.9){
   stats.energy=max(0,stats.energy-6.5*dt);st.recoveredAt=st.time+.48
- }else if(st.time>st.recoveredAt&&ground)stats.energy=min(100,stats.energy+17*dt);
+ }else if(st.time>st.recoveredAt&&st.ground)stats.energy=min(100,stats.energy+17*dt);
 
  while(st.sparks.length&&st.time-st.sparks[0].start>st.sparks[0].life)st.sparks.shift();
  st.time+=dt;st.manual-=dt;
  st.range=mix(st.range,mix(st.zoom,min(st.zoom,5.82),hut.inside),1-Math.exp(-14*dt));
  st.pitchCam=mix(st.pitchCam,mix(st.elevation,max(.48,st.elevation),hut.inside),1-Math.exp(-17*dt));advect(dt);
  let a=st.jx+key('D','Right')-key('A','Left'),b=st.jz+key('W','Up')-key('S','Down'),l=hyp(a,b),power=cl((l-.08)/.92),dir=st.yaw+Math.atan2(a,b);
- restMotion(dt,power>0||st.speed>.035||!ground||st.climb||st.windup>0||st.buffer>0||st.inFire||st.time-st.attackStart<moves[st.move].end);
+ restMotion(dt,power>0||st.speed>.035||!st.ground||st.climb||st.windup>0||st.buffer>0||st.inFire||st.time-st.attackStart<moves[st.move].end);
  if(st.climb){stepUp(dt,dir,power);st.pace=st.speed;contacts(dt,true);follow(dt);return}
  let swing=strokePose();
- if(st.armed&&ground&&swing.stage&&!power){
+ if(st.armed&&st.ground&&swing.stage&&!power){
   let push=swing.stage===3?2.4:1.15;
-  st.vx=mix(st.vx,sin(face)*push,1-Math.exp(-16*dt));
-  st.vz=mix(st.vz,cos(face)*push,1-Math.exp(-16*dt));
+  st.vx=mix(st.vx,sin(st.face)*push,1-Math.exp(-16*dt));
+  st.vz=mix(st.vz,cos(st.face)*push,1-Math.exp(-16*dt));
  }
- let beforeFace=face,oldVx=st.vx,oldVz=st.vz;let ease=k=>1-Math.exp(-k*dt),target=power*6.4,vel=hyp(st.vx,st.vz);
- let delta=power?angle(dir-face):0,change=power&&vel>.01?abs(angle(dir-Math.atan2(st.vx,st.vz))):0;
+ let beforeFace=st.face,oldVx=st.vx,oldVz=st.vz;let ease=k=>1-Math.exp(-k*dt),target=power*6.4,vel=hyp(st.vx,st.vz);
+ let delta=power?angle(dir-st.face):0,change=power&&vel>.01?abs(angle(dir-Math.atan2(st.vx,st.vz))):0;
  // A sharp cut has three distinct stages: decelerate, transfer weight, push off.
  if(st.braking&&power&&change<.62)st.braking=false;
- if(ground&&!st.braking&&st.hold<=0&&vel>1.52&&change>1.87){
+ if(st.ground&&!st.braking&&st.hold<=0&&vel>1.52&&change>1.87){
    st.braking=true;st.lead=sin(st.phase)>0?-1:1;
  }
- let stop=ground&&(st.braking||st.hold>0||!power);
+ let stop=st.ground&&(st.braking||st.hold>0||!power);
  // Capture the leading boot once. Releasing at walking speed still stops promptly.
  if(stop&&vel>2.45&&!st.skid){st.skid=cl(vel/5.5);st.stopAge=0;st.brakeSpeed=vel;st.lead=sin(st.phase)>0?-1:1;st.skidClock=0}
  if(!stop||vel<.01)st.skid=0;
@@ -418,7 +418,7 @@ export function advance(dt){
  }else{
    let dx=target*sin(dir)-st.vx,dz=target*cos(dir)-st.vz;
    // Steer through a corner without throwing away the whole stride.
-   if(ground&&power&&vel>1&&change>.04){
+   if(st.ground&&power&&vel>1&&change>.04){
     let heading=Math.atan2(st.vx,st.vz),limit=dt*min(8,28/vel),
         arc=cl(angle(dir-heading),-limit,limit);
     // Lose a little speed to the outside foot during a hard cut.
@@ -426,32 +426,32 @@ export function advance(dt){
     st.vx=vel*sin(heading+arc);st.vz=vel*cos(heading+arc);
     dx=target*sin(dir)-st.vx;dz=target*cos(dir)-st.vz
    }
-   let accel=ground?(target<vel-.08?25:20.5-8*vel/6.4):power?19+5*st.air:10.5;
+   let accel=st.ground?(target<vel-.08?25:20.5-8*vel/6.4):power?19+5*st.air:10.5;
    let step=min(1,dt*accel/max(.0001,hyp(dx,dz)));
    st.vx+=step*dx;st.vz+=step*dz
  }
  let pivot=st.hold>0;
  st.hold=max(0,st.hold-dt);
- let rotate=st.braking?.055:1,rate=pivot?21:ground?16:10;
- face+=cl(delta*ease(pivot?25:15),-rate*dt,rate*dt)*rotate;
+ let rotate=st.braking?.055:1,rate=pivot?21:st.ground?16:10;
+ st.face+=cl(delta*ease(pivot?25:15),-rate*dt,rate*dt)*rotate;
  st.turn=mix(st.turn,cl(delta,-1,1)*st.speed*rotate,ease(8));
  spring(st.stopPose,st.skid?st.skid*(.84+.16*smooth(.03,.15,st.stopAge)):pivot?.68:0,st.skid?38:21,.84,dt);
  st.brace=cl(st.stopPose.x);
  
- if(power&&!stop&&abs(delta)<.32&&st.manual<=0&&st.drag===null)st.yaw+=cl(angle(face-st.yaw)*1.22,-1.45,1.45)*dt*st.speed*cl(1.05+b/max(l,.01));
- st.grace=ground?.125:st.grace-dt;
+ if(power&&!stop&&abs(delta)<.32&&st.manual<=0&&st.drag===null)st.yaw+=cl(angle(st.face-st.yaw)*1.22,-1.45,1.45)*dt*st.speed*cl(1.05+b/max(l,.01));
+ st.grace=st.ground?.125:st.grace-dt;
  if(st.buffer>0&&st.grace>0&&st.windup<=0){st.chain=cl(1-(st.time-st.landing)/.155);
    // Carry the advancing knee through takeoff, with the opposite arm leading.
    st.jumpSide=st.speed<.22?1:sin(st.phase+.31)>0?-1:1;
-   st.vaultStyle=ground?(1-.48*smooth(.18,.85,st.speed))*(1-.74*st.chain):0;
+   st.vaultStyle=st.ground?(1-.48*smooth(.18,.85,st.speed))*(1-.74*st.chain):0;
    st.vaultStart=st.time;st.vaultEnd=-10;
-   st.prep=st.windup=ground?mix(.049+.135*(1-smooth(.08,.5,st.speed)),.024,st.chain):dt;st.buffer=0}
+   st.prep=st.windup=st.ground?mix(.049+.135*(1-smooth(.08,.5,st.speed)),.024,st.chain):dt;st.buffer=0}
  st.buffer-=dt;
  st.launch*=Math.exp(-dt*10);
  if(st.windup>0){
    st.windup-=dt;st.loadJump=sin(cl(1-st.windup/st.prep)*pi*.65);
    if(st.windup<=0){
-     stats.energy=max(0,stats.energy-10);st.recoveredAt=st.time+.8;st.canGrab=st.y<tower.h-.1;st.flight=st.time;st.shortHop=false;st.vy=10.84+.36*st.chain;ground=st.braking=false;st.grace=st.hold=st.windup=0;st.launch=1;st.impact=st.land=0;puff(6);burst(6,.68)
+     stats.energy=max(0,stats.energy-10);st.recoveredAt=st.time+.8;st.canGrab=st.y<tower.h-.1;st.flight=st.time;st.shortHop=false;st.vy=10.84+.36*st.chain;st.ground=st.braking=false;st.grace=st.hold=st.windup=0;st.launch=1;st.impact=st.land=0;puff(6);burst(6,.68)
    }
  }else st.loadJump*=Math.exp(-dt*36);
  // A tap still clears the block. Holding adds lift and time at the crest.
@@ -462,7 +462,7 @@ export function advance(dt){
  st.vy-=gravity*dt*(1-(st.shortHop?.27:.48)*Math.exp(-st.vy*st.vy/7.5));st.y+=st.vy*dt;
  let ox=st.x,oz=st.z;
  // Start the catch one short stride before impact. Never pull in a passing runner.
- if(ground&&old<.01&&power>.14&&!st.windup&&!st.braking){
+ if(st.ground&&old<.01&&power>.14&&!st.windup&&!st.braking){
   for(let box of [stepBox,bench])for(let [nx,nz] of [[0,1],[0,-1],[1,0],[-1,0]]){
    const {x:bx,z:bz}=box,B=nx?(box.depth||box.b):box.b,extent=nx?box.b:(box.depth||box.b);
    let gap=(bx-st.x)*nx+(bz-st.z)*nz-extent,approach=st.vx*nx+st.vz*nz;
@@ -487,17 +487,17 @@ export function advance(dt){
  const ledge=rockContact(old);
  if(ledge>0){
   floor=max(floor,ledge);
-  if(ground&&abs(old-ledge)<.11)st.y=ledge
+  if(st.ground&&abs(old-ledge)<.11)st.y=ledge
  }
  const campDist=hyp(st.x-hearth.x,st.z-hearth.z);
  if(campDist<.67){
   floor=max(floor,fireFooting(st.x,st.z));
-  if(ground&&old<.24)st.y=floor
+  if(st.ground&&old<.24)st.y=floor
  }
  let tree=nearby(st.x,st.z);
  if(tree===pond&&!floor){
   floor=max(poolFloor(st.x,st.z),rootFloor(pond,st.x,st.z));
-  if(ground&&abs(old-floor)<.68){
+  if(st.ground&&abs(old-floor)<.68){
    floor=max(poolFloor(st.x,st.z)-.045,mix(old,floor,1-Math.exp(-dt*33)));
    st.y=floor
   }
@@ -505,7 +505,7 @@ export function advance(dt){
   let surface=rootFloor(tree,st.x,st.z);
   if(tree.log){
    let center=wood(tree,st.x,st.z);
-   if(ground){
+   if(st.ground){
     // Ease the hips up before reaching bark. Keep the boots on the true surface.
     let approach=0;
     for(let i=0;i<12;i++){
@@ -518,10 +518,10 @@ export function advance(dt){
     surface=max(center,.85*surface,.30*approach,wood(tree,lip[0],lip[2])*(1-smooth(-.04,.59,edge)))
    }else surface=max(center,.77*surface)
   }
-  if(tree.walkable&&ground&&old<.51){
+  if(tree.walkable&&st.ground&&old<.51){
    floor=max(wood(tree,st.x,st.z),surface*.88);
    st.y=floor
-  }else if(ground&&old<hill+T-.001&&(surface>hill||old>hill)){
+  }else if(st.ground&&old<hill+T-.001&&(surface>hill||old>hill)){
    // Maintain support over a crest without repeatedly firing a landing.
    floor=max(hill,mix(old,surface,1-Math.exp(-dt*(tree.log?34:28))));
    if(tree.log)floor=max(floor,wood(tree,st.x,st.z)-.12);
@@ -529,37 +529,37 @@ export function advance(dt){
    st.y=floor
   }else floor=max(floor,surface)
  }
- if(ground&&!st.windup&&hill>0&&old>floor&&old-floor<.16)st.y=floor;
- if(st.y<=floor&&st.vy<=0){st.canGrab=false;st.y=floor;if(!ground){if(st.flight>=st.vaultStart&&st.vaultStyle)st.vaultEnd=st.time;st.landing=st.time;st.impact=cl(-st.vy/10)*(32-7*st.speed);puff(9);burst(12,1)}ground=true;st.vy=0}else ground=false;
- st.impact+=(-501*st.land-16.7*st.impact)*dt;st.land+=st.impact*dt;st.air=mix(st.air,ground?0:st.vy<0?cl((st.y-floor)/1.06):1,ease(ground?32:st.vy<0?26:12));
+ if(st.ground&&!st.windup&&hill>0&&old>floor&&old-floor<.16)st.y=floor;
+ if(st.y<=floor&&st.vy<=0){st.canGrab=false;st.y=floor;if(!st.ground){if(st.flight>=st.vaultStart&&st.vaultStyle)st.vaultEnd=st.time;st.landing=st.time;st.impact=cl(-st.vy/10)*(32-7*st.speed);puff(9);burst(12,1)}st.ground=true;st.vy=0}else st.ground=false;
+ st.impact+=(-501*st.land-16.7*st.impact)*dt;st.land+=st.impact*dt;st.air=mix(st.air,st.ground?0:st.vy<0?cl((st.y-floor)/1.06):1,ease(st.ground?32:st.vy<0?26:12));
  let actual=cl(hyp(st.x-ox,st.z-oz)/(dt*6.4));
  st.speed=mix(st.speed,actual,ease(stop?24:17));st.lean=mix(st.lean,st.speed,ease(8));
  // Bring the nearest foot into its contact pose before touchdown.
- if(!ground&&st.vy<0&&st.y-floor<1.25&&st.speed>.15){
+ if(!st.ground&&st.vy<0&&st.y-floor<1.25&&st.speed>.15){
    let contact=Math.round(st.phase/pi)*pi;
    st.phase+=(contact-st.phase)*ease(19)*cl(1-(st.y-floor)/1.25)
  }
  let distance=hyp(st.x-ox,st.z-oz);
  st.pace=mix(st.pace,actual,ease(17));
- if(ground&&!stop)st.phase+=pi*distance/stepLength(st.pace);
+ if(st.ground&&!stop)st.phase+=pi*distance/stepLength(st.pace);
  st.armPhase+=angle(st.phase-st.armPhase)*ease(28);
  st.armWeight=mix(st.armWeight,st.speed*(1-st.air)*(1-.84*st.brace),ease(22));
- const gap=gapTo(tower,st.x,st.z),toward=(tower.x-st.x)*sin(face)+(tower.z-st.z)*cos(face);
- const seek=st.canGrab&&!ground&&toward>0?(1-smooth(.89,2.85,gap))*smooth(.39,1.42,st.y):0;
+ const gap=gapTo(tower,st.x,st.z),toward=(tower.x-st.x)*sin(st.face)+(tower.z-st.z)*cos(st.face);
+ const seek=st.canGrab&&!st.ground&&toward>0?(1-smooth(.89,2.85,gap))*smooth(.39,1.42,st.y):0;
  st.rimReach=mix(st.rimReach,seek,ease(27));
  // Separate the quick change in velocity from the slower torso response.
  // Longitudinal acceleration is independent of how quickly the model turns to face input.
  let prior=hyp(oldVx,oldVz),moving=hyp(st.vx,st.vz),forward=(moving-prior)/dt;
  st.thrust=mix(st.thrust,cl(forward/20,-1,1),ease(19));
- spring(st.pitchSpring,ground&&!stop?cl(forward/20,-.18,1):0,31,.86,dt);
+ spring(st.pitchSpring,st.ground&&!stop?cl(forward/20,-.18,1):0,31,.86,dt);
  st.drive=cl(st.pitchSpring.x);
  // Signed change of travel direction, weighted by speed. The head follows with a delay.
  let omega=Math.atan2(oldVz*st.vx-oldVx*st.vz,oldVx*st.vx+oldVz*st.vz)/dt;
- let load=cl(omega*min(prior,moving)/26,-1,1)*(ground?1:.32);
+ let load=cl(omega*min(prior,moving)/26,-1,1)*(st.ground?1:.32);
  spring(st.rollSpring,load,22,.81,dt);
  st.bank=st.rollSpring.x;
  spring(st.headRoll,st.bank,16,.83,dt);
- let heading=hyp(st.vx,st.vz)>.85?Math.atan2(st.vx,st.vz):face;
+ let heading=hyp(st.vx,st.vz)>.85?Math.atan2(st.vx,st.vz):st.face;
  st.clothYaw+=angle(heading-st.clothYaw)*ease(10);
  st.tuck=mix(st.tuck,st.air*Math.exp(-st.vy*st.vy/29),ease(21));
  spring(st.nod,.13*st.loadJump-.14*st.launch+.16*st.land-.10*st.tuck+.018*st.speed*cos(st.phase*2)*(1-st.air),23,.6,dt);
@@ -581,12 +581,12 @@ export function advance(dt){
  }
  contacts(dt,stop);
  st.flow=mix(st.flow,cl(st.speed*.99+st.air*.28-st.vy*.03),ease(stop?3.6:5));
- if(ground&&st.skid&&actual>.08){
+ if(st.ground&&st.skid&&actual>.08){
   st.skidClock-=dt;
   if(st.skidClock<=0){
    st.skidClock=.027;
    for(let i of [-1,1]){
-    let f=i*st.lead*.32+.14,u=i*.15,px=st.x+cos(face)*u+sin(face)*f,pz=st.z-sin(face)*u+cos(face)*f;
+    let f=i*st.lead*.32+.14,u=i*.15,px=st.x+cos(st.face)*u+sin(st.face)*f,pz=st.z-sin(st.face)*u+cos(st.face)*f;
     st.dust.push({x:px,y:st.y+.04,z:pz,u:-st.vx*.12+Math.random()-.5,v:-st.vz*.12+Math.random()-.5,t:.08*Math.random()})
    }
   }
@@ -598,7 +598,7 @@ export function clothStep(dt){
  const rotation=strokePose().twist;
  const flick=cl((rotation-st.lastCombatTwist)/(dt*15),-1,1);
  st.lastCombatTwist=rotation;
- let lift=st.climb?0:vy,impulse=cl(lift-st.priorLift,-12,12);
+ let lift=st.climb?0:st.vy,impulse=cl(lift-st.priorLift,-12,12);
  st.priorLift=lift;
  let runAir=st.climb?st.flow:cl(hyp(st.vx,st.vz)/6.4);
  let drag=cl(lift*Math.abs(lift)/90,-1,1);
@@ -1904,10 +1904,10 @@ export function ribbon(canvas=false){
 }
 
 export function leapPose(hit){
- if(st.climb||time-st.vaultStart>2.6)return {w:0,dip:0,sink:0,open:0,fold:0,drive:0,float:0,drop:0,side:0};
+ if(st.climb||st.time-st.vaultStart>2.6)return {w:0,dip:0,sink:0,open:0,fold:0,drive:0,float:0,drop:0,side:0};
  if(!st.vaultStyle)return {w:0,dip:0,sink:0,open:0,fold:0,drive:0,float:0,drop:0,side:0};
- const age=time-st.vaultStart, landed=st.vaultEnd>=st.vaultStart, recovery=landed?time-st.vaultEnd:0;
- const pre=st.windup>0, t=pre?cl(age/st.prep):1, elapsed=pre?0:time-st.flight;
+ const age=st.time-st.vaultStart, landed=st.vaultEnd>=st.vaultStart, recovery=landed?st.time-st.vaultEnd:0;
+ const pre=st.windup>0, t=pre?cl(age/st.prep):1, elapsed=pre?0:st.time-st.flight;
  const rise=smooth(.64,1,t)*.44+.56*smooth(0,.112,elapsed);
  const drop=landed?1:pre||st.vy>=0?0:smooth(.4,10.6,-st.vy);
  const sink=smooth(0,.121,recovery)*(1-smooth(.175,.59,recovery));

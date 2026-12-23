@@ -1,6 +1,6 @@
 // src/creatures.js - Grazing sheep flock (AI, hoof IK, fleece mesh) and forest boars (AI, combat HUD, hides).
 import { notifyItem, persist } from './inventory.js';
-import { brambles, loft, nearestLog, orb, rockRadius } from './objects.js';
+import { brambles, loft, nearestLog, orb, ridge, rockRadius } from './objects.js';
 import { cancelCombo, reset, strokePose } from './player.js';
 import { P, oval } from './renderer.js';
 import { abs, angle, boarMax, bone, chargeDamage, cl, combatRadius, cos, fungi, hitNumbers, hyp, identity, limb, max, mesh, min, mix, pi, rnd, sin, smooth, st, stats } from './state.js';
@@ -559,7 +559,7 @@ export function drawHog(b){
 
 export function initCreatures() {
  flock.length = 0;
- const initialFlock = [
+ flock.push(...[
  [-2.35,-.65, 1.05,1.00,412, 1.4],
  [  .25, .75,-1.85, .88,731, 4.2],
  [ 2.55,-.75, 2.35, .80,919, 2.6]
@@ -572,8 +572,7 @@ export function initCreatures() {
   z:sz-.196*scale*i*sin(a)+.338*scale*j*cos(a),yaw:a,lift:0,age:1
  }));
  return s
-});
- flock.push(...initialFlock);
+}));
  st.lamb = flock[0];
  boars.length = 0;
  boars.push(...dens.map(freshBoar));

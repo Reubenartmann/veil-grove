@@ -2,7 +2,7 @@
 import { boars, dropIndex, selectedHide } from './creatures.js';
 import { chestPickId } from './objects.js';
 import { cancelCombo, hat, helmAvailable, onTable, outfitSlot, wearable, wornIn } from './player.js';
-import { draw } from './renderer.js';
+import { P, draw } from './renderer.js';
 import { $, BOOTS, BREECHES, HOOD, IRON, IRON_BOOTS, IRON_BRACERS, IRON_CHEST, IRON_LEGS, LEATHER, LIMIT, SWORD, TUNIC, abs, bagButton, bagPanel, bench, berry, bodyGear, cells, chestCells, chestItems, cl, combatRadius, eaten, fungi, hyp, ironArmor, items, max, min, mint, note, pick, saveKey, st, stats, worn } from './state.js';
 import { hillHeight, houseChest, hut } from './world.js';
 
@@ -326,13 +326,13 @@ export function findItem(){
 }
 
 export function placeHand(){
- if(closest<0||st.bagOpen){pick.hidden=true;return}
- const isChest=closest===chestPickId(),f=fungi[closest],hide=selectedHide();
- const [u,v,k,depth]=isChest?P(hut.x+houseChest.u,.92,hut.z+houseChest.v):hide?P(hide.x,hillHeight(hide.x,hide.z)+.49,hide.z):f?P(f[0],(f[4]||0)+f[2]+(f[3]===berry?.14:f[3]===mint?.09:.02),f[1]):closest===fungi.length+1?P(bench.x+(-0.18),1.72,bench.z+(0.8)):P(bench.x+(0.174),1.36,bench.z+(-0.264));
+ if(st.closest<0||st.bagOpen){pick.hidden=true;return}
+ const isChest=st.closest===chestPickId(),f=fungi[st.closest],hide=selectedHide();
+ const [u,v,k,depth]=isChest?P(hut.x+houseChest.u,.92,hut.z+houseChest.v):hide?P(hide.x,hillHeight(hide.x,hide.z)+.49,hide.z):f?P(f[0],(f[4]||0)+f[2]+(f[3]===berry?.14:f[3]===mint?.09:.02),f[1]):st.closest===fungi.length+1?P(bench.x+(-0.18),1.72,bench.z+(0.8)):P(bench.x+(0.174),1.36,bench.z+(-0.264));
  if(depth<=.05||u<0||u>st.W||v<0||v>st.H){pick.hidden=true;return}
- if(st.markedItem!==closest){
-  st.markedItem=closest;
-  pick.setAttribute('aria-label',(isChest?'Open storage chest':hide?'Pick up leather':f?'Gather '+itemName(closest):closest===fungi.length+1?'Pick up iron helm':'Pick up wooden sword')+' (E)')
+ if(st.markedItem!==st.closest){
+  st.markedItem=st.closest;
+  pick.setAttribute('aria-label',(isChest?'Open storage chest':hide?'Pick up leather':f?'Gather '+itemName(st.closest):st.closest===fungi.length+1?'Pick up iron helm':'Pick up wooden sword')+' (E)')
  }
  pick.style.setProperty('--px',(cl(u,24,st.W-24)-24)+'px');
  pick.style.setProperty('--py',(cl(v-32,24,st.H-24)-24)+'px');
@@ -434,6 +434,10 @@ export function initInventory() {
   persist()
  }
  if(!saved||!saved.linen)persist()
+}catch{
+ for(const id of ironArmor){
+  if(!hasUnique(id)){const slot=chestItems.indexOf(null);if(slot>=0)chestItems[slot]=[id]}
+ }
 }
  for (let idx = 0; idx < gearSlots.length; idx++) {
   const slot = gearSlots[idx];
