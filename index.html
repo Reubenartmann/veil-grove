@@ -535,7 +535,7 @@ body:has(#veilBag:not([hidden])) #pad,body:has(#veilBag:not([hidden])) #keys{opa
 // How gently to treat the graphics card. 0: as it comes. 1: the light paint made for phones, which is also right for a Mac. 2: lighter still.
 // When the card gives up while the game is starting, the next level is tried by itself.
 window.veilGfx=(()=>{let n=null;try{n=JSON.parse(localStorage.getItem('veilGfx'))}catch(e){}const apple=/Macintosh|iPhone|iPad/.test(navigator.userAgent),from=performance.now();
- return {level:Math.min(2,Math.max(n&&n.level||0,apple?1:0)),step:'',down(){if(!(veilLoad.on||performance.now()-from<45000)||this.level>1)return false;try{localStorage.setItem('veilGfx',JSON.stringify({level:this.level+1}))}catch(e){return false}setTimeout(()=>location.reload(),900);return true}}})();
+ if(n&&n.build!==140)n=null;return {level:Math.min(2,Math.max(n&&n.level||0,apple?1:0)),step:'',down(){if(!(veilLoad.on||performance.now()-from<45000)||this.level>1)return false;try{localStorage.setItem('veilGfx',JSON.stringify({level:this.level+1,build:140}))}catch(e){return false}setTimeout(()=>location.reload(),900);return true}}})();
 // The loading screen. It is plain page content, so it shows at once, before three.js has even arrived.
 window.veilLoad=(()=>{
  const box=document.getElementById('loader'),bar=box.querySelector('#loadBar i'),text=document.getElementById('loadText');
@@ -5131,7 +5131,37 @@ void main(){
    ${adds?'fragColor.a*=1.-t;':'fragColor.rgb=mix(fragColor.rgb*vec3(.66,.95,1.04),uWet.rgb,t*.96);'}}}
 }`};
 const soundEnd=f=>mobileGL?mobileEnd(f):!/out vec4 fragColor;/.test(f)||!/void main\(\)\s*\{/.test(f)||/soundEnd/.test(f)?f:'#define main mainBody\n'+f+'\n// soundEnd\n#undef main\nvoid main(){mainBody();highp uvec4 b=floatBitsToUint(fragColor)&0x7f800000u;if(b.x==0x7f800000u||b.y==0x7f800000u||b.z==0x7f800000u||b.w==0x7f800000u)fragColor=vec4(0.,0.,0.,fragColor.a>0.?1.:0.);fragColor.rgb=min(fragColor.rgb,vec3(64.));}';
-function newMat({anyJob,...o}){if(o.fragmentShader&&THREE.Vector4){WETU.uWet.value||=new THREE.Vector4();WETU.uWetAt.value||=new THREE.Vector4();const f=wetEnd(o.fragmentShader,o.blendDst===THREE.OneFactor);if(f!==o.fragmentShader){o.fragmentShader=f;o.uniforms=o.uniforms||{};o.uniforms.uWet=WETU.uWet;o.uniforms.uWetAt=WETU.uWetAt}}if(o.fragmentShader)o={...o,fragmentShader:'precision highp int;\nprecision highp sampler2D;\n'+soundEnd(o.fragmentShader)};const u=o.uniforms,part=u?.oakPass?.value;if(typeof part==='number'&&!anyJob)o={...o,vertexShader:oneJob(o.vertexShader,part),fragmentShader:oneJob(o.fragmentShader,part)};const m=new THREE.RawShaderMaterial(o);if(MATS.length<900)MATS.push(m);return m}
+// Everything with joints (the wanderer, her clothes, every animal) used to send its joints to the graphics card as a list of matrices and add those up
+// there. The newest Apple cards cannot build that: Chrome loses the card, Safari leaves the figure out. So they go as plain rows of four numbers, each
+// joint moves the point by itself, and only the points are mixed. The matrices the rest of the game writes to are windows onto that same row of numbers.
+function plainJoints(o){
+ const at=/uniform (mat4|vec4) (uJoints|uBones)V?\[(\d+)\];/.exec(o.vertexShader||'');if(!at||!o.uniforms[at[2]])return o;const [line,kind,name]=at,V=name+'V',M=o.uniforms[name].value,n=M.length;
+ if(!M.row){const row=new Float32Array(16*n);M.forEach((m,i)=>{row.set(m.elements,16*i);Object.defineProperty(m,'elements',{value:row.subarray(16*i,16*i+16),writable:true,enumerable:true,configurable:true})});M.row=row}
+ o.uniforms[V]={value:M.row};
+ if(kind==='vec4')return o; // painted with a program that has been through here before
+ let v=o.vertexShader.replace(line,`uniform vec4 ${V}[${4*n}];
+vec3 jointAt(int j,vec3 p){int k=j*4;return ${V}[k].xyz*p.x+${V}[k+1].xyz*p.y+${V}[k+2].xyz*p.z+${V}[k+3].xyz;}
+vec3 jointTurn(int j,vec3 p){int k=j*4;return ${V}[k].xyz*p.x+${V}[k+1].xyz*p.y+${V}[k+2].xyz*p.z;}
+`);
+ const two='int jA=int(joint.x+.5),jB=int(joint.y+.5);float jK=joint.z;',swap=[
+  ['mat4 A=uJoints[int(joint.x+.5)],B=uJoints[int(joint.y+.5)];mat4 M=modelMatrix*(A*(1.-joint.z)+B*joint.z);',two+'vec3 jP=mix(jointAt(jA,position),jointAt(jB,position),jK);'],
+  ['(M*vec4(position,1.)).xyz','(modelMatrix*vec4(jP,1.)).xyz'],
+  ['mat3(M)*nrm','mat3(modelMatrix)*mix(jointTurn(jA,nrm),jointTurn(jB,nrm),jK)'],
+  ['mix(uJoints[int(joint.x+.5)]*p,uJoints[int(joint.y+.5)]*p,joint.z)','vec4(mix(jointAt(int(joint.x+.5),p.xyz),jointAt(int(joint.y+.5),p.xyz),joint.z),1.)'],
+  ['mat4 bm=uBones[0]*(1.-wShin-wToe)+uBones[1]*wShin+uBones[2]*wToe;','vec3 w3=vec3(1.-wShin-wToe,wShin,wToe),jP=jointAt(0,position)*w3.x+jointAt(1,position)*w3.y+jointAt(2,position)*w3.z;'],
+  ['bm*vec4(position,1.)','vec4(jP,1.)'],
+  ['mat3(bm)*nrm','jointTurn(0,nrm)*w3.x+jointTurn(1,nrm)*w3.y+jointTurn(2,nrm)*w3.z']];
+ for(const [a,b] of swap)v=v.split(a).join(b);
+ if(/uJoints\[|uBones\[/.test(v))console.error('joints left over in a shader',v.slice(0,900));
+ o.vertexShader=v;return o}
+// Where the corner program always sends the same number, the painting program is told so, and every kind of surface it can never be falls away before
+// it is built. Same picture, half the work for the card.
+function knownParts(o){
+ const vs=o.vertexShader,fs=o.fragmentShader;if(!vs||!fs||fs.length<50000)return o;let f=fs;
+ for(const [v,t] of [['mineral','float'],['localY','float'],['vPlace','vec4'],['vOpacity','float'],['vUseNorm','float']]){const a=[...new Set([...vs.matchAll(new RegExp('(?<![\\w.])'+v+'\\s*=(?!=)([^;]+);','g'))].map(q=>q[1].trim()))];if(a.length===1&&/^(-?\d*\.\d*|vec4\(0\.\))$/.test(a[0]))f=f.replace(new RegExp('(centroid )?in '+t+' '+v+';'),()=>'const '+t+' '+v+'='+a[0]+';')}
+ if(/const float oakPass=/.test(f))f=f.replace(/(?<!const )bool field=oakPass/,'const bool field=oakPass').replace(/(?<!const )bool tree=oakPass/,'const bool tree=oakPass');
+ o.fragmentShader=f;return o}
+function newMat({anyJob,...o}){if(o.uniforms)o=plainJoints(o);if(o.fragmentShader&&THREE.Vector4){WETU.uWet.value||=new THREE.Vector4();WETU.uWetAt.value||=new THREE.Vector4();const f=wetEnd(o.fragmentShader,o.blendDst===THREE.OneFactor);if(f!==o.fragmentShader){o.fragmentShader=f;o.uniforms=o.uniforms||{};o.uniforms.uWet=WETU.uWet;o.uniforms.uWetAt=WETU.uWetAt}}if(o.fragmentShader)o={...o,fragmentShader:'precision highp int;\nprecision highp sampler2D;\n'+soundEnd(o.fragmentShader)};const u=o.uniforms,part=u?.oakPass?.value;if(typeof part==='number'&&!anyJob)o={...o,vertexShader:oneJob(o.vertexShader,part),fragmentShader:oneJob(o.fragmentShader,part)};o=knownParts(o);const m=new THREE.RawShaderMaterial(o);if(MATS.length<900)MATS.push(m);return m}
 const MATS=[];
 const DAY={hour:9,minutesLight:17,minutesDark:7,stopped:false,dev:false,goal:null,rate:0,saved:0,
  steps:[[6.35,'Dawn'],[10,'Morning'],[14,'Afternoon'],[17.45,'Sunset'],[18.5,'Dusk'],[22,'Night']]};
@@ -18447,7 +18477,7 @@ function startGL(){
 
  // Exact Veil bone() -> Three.js Matrix4 sync (zero Euler-order or scale ambiguity)
  function setMat(mat4,fn,sc=1){
-  const o=fn(),xA=fn(1,0,0),yA=fn(0,1,0),zA=fn(0,0,1);
+  const o=fn(),xA=fn(1,0,0),yA=fn(0,1,0),zA=fn(0,0,1);if(!Number.isFinite(xA[0]+yA[0]+zA[0]+xA[1]+yA[1]+zA[2]+o[0]+o[1]+o[2]))return; // not a place at all: stay where it was
   mat4.set(
    (xA[0]-o[0])*sc,(yA[0]-o[0])*sc,(zA[0]-o[0])*sc,o[0],
    (xA[1]-o[1])*sc,(yA[1]-o[1])*sc,(zA[1]-o[1])*sc,o[1],
@@ -22159,7 +22189,7 @@ void main(){vec4 p=vec4(position,1.);gl_Position=projectionMatrix*viewMatrix*mod
 
  let warmAt=0,warmSet=null;const warmScene=new THREE.Scene(),warmRT=new THREE.WebGLRenderTarget(4,4);
  window.__warm=()=>{if(cardLost)return 0;try{return warmNow()}catch(e){if(gl.isContextLost?.()){gaveUp();return 0}throw e}};const warmNow=()=>{if(!warmSet){const many=new Set();makeWyrmRig(new THREE.Scene(),0,false);const have=new Set(MATS);for(const S of [mainScene,worldScene])S.traverse(o=>{if(o.isInstancedMesh)many.add(o.material);if(o.material?.isRawShaderMaterial&&!have.has(o.material)){have.add(o.material);MATS.push(o.material)}});const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(9),3));const m=new THREE.Mesh(g,MATS[0]),q=new THREE.InstancedMesh(g,MATS[0],1);for(const o of [m,q]){o.frustumCulled=false;o.visible=false;warmScene.add(o)}warmSet={many,m,q}}
-  const t=performance.now(),{many,m,q}=warmSet;renderer.setRenderTarget(bloomCfg.enabled?warmRT:null);while(warmAt<MATS.length&&performance.now()-t<14){const k=MATS[warmAt++];veilGfx.step='paint '+warmAt+' of '+MATS.length;const inst=many.has(k)||k.many;m.visible=!inst;q.visible=inst;(inst?q:m).material=k;renderer.render(warmScene,camera)}renderer.setRenderTarget(null);return warmAt/max(1,MATS.length)};
+  const t=performance.now(),{many,m,q}=warmSet;renderer.setRenderTarget(bloomCfg.enabled?warmRT:null);while(warmAt<MATS.length&&performance.now()-t<14){const k=MATS[warmAt++];veilGfx.step='paint '+warmAt+' of '+MATS.length+' (kind '+(/const float oakPass=([-.\d]+)/.exec(k.fragmentShader)?.[1]??'own')+', joints '+(/uniform vec4 u(?:Joints|Bones)V\[(\d+)/.exec(k.vertexShader)?.[1]??0)+', '+k.fragmentShader.length+')';const inst=many.has(k)||k.many;m.visible=!inst;q.visible=inst;(inst?q:m).material=k;renderer.render(warmScene,camera)}renderer.setRenderTarget(null);return warmAt/max(1,MATS.length)};
 
  // --- 9. Iron nodes in the grove (and the practice node in the asset world) ---
  const nodeGeoCache=new Map(),nodeGeo=(n,far,stage)=>{const key=(n.ore||'iron')+(n.shape||0)+far+stage;if(!nodeGeoCache.has(key))nodeGeoCache.set(key,bakeNode(nodeModel(n,stage,far).data));return nodeGeoCache.get(key)};
@@ -28364,7 +28394,7 @@ for(const b of document.querySelectorAll('#who button[data-body]'))b.onclick=()=
 //  · where you stood is checked against the land as it is now; if that changed, you wake at the nearest open ground, or at home
 // Only raise SAVE_FORMAT if a file could no longer be read by the rules above. Add new things as new parts instead.
 // =========================================================================
-const SAVE_KIND='veil-windfall-save',SAVE_FORMAT=1,GAME_BUILD=139,SAVE_PARTS=['kind','format','build','savedAt','place','progress','player','body','spirit','fish','wheat','picked','day','pin'];
+const SAVE_KIND='veil-windfall-save',SAVE_FORMAT=1,GAME_BUILD=140,SAVE_PARTS=['kind','format','build','savedAt','place','progress','player','body','spirit','fish','wheat','picked','day','pin'];
 let saveExtras={};
 const saveNum=(v,a,b,other)=>typeof v==='number'&&Number.isFinite(v)?min(b,max(a,v)):other;
 const saveObj=v=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
