@@ -535,7 +535,7 @@ body:has(#veilBag:not([hidden])) #pad,body:has(#veilBag:not([hidden])) #keys{opa
 // How gently to treat the graphics card. 0: as it comes. 1: the light paint made for phones, which is also right for a Mac. 2: lighter still.
 // When the card gives up while the game is starting, the next level is tried by itself.
 window.veilGfx=(()=>{let n=null;try{n=JSON.parse(localStorage.getItem('veilGfx'))}catch(e){}const apple=/Macintosh|iPhone|iPad/.test(navigator.userAgent),from=performance.now();
- if(n&&n.build!==140)n=null;return {level:Math.min(2,Math.max(n&&n.level||0,apple?1:0)),step:'',down(){if(!(veilLoad.on||performance.now()-from<45000)||this.level>1)return false;try{localStorage.setItem('veilGfx',JSON.stringify({level:this.level+1,build:140}))}catch(e){return false}setTimeout(()=>location.reload(),900);return true}}})();
+ if(n&&n.build!==141)n=null;return {level:Math.min(2,Math.max(n&&n.level||0,apple?1:0)),step:'',apple,down(){if(!(veilLoad.on||performance.now()-from<45000)||this.level>1)return false;try{localStorage.setItem('veilGfx',JSON.stringify({level:this.level+1,build:141}))}catch(e){return false}setTimeout(()=>location.reload(),900);return true}}})();
 // The loading screen. It is plain page content, so it shows at once, before three.js has even arrived.
 window.veilLoad=(()=>{
  const box=document.getElementById('loader'),bar=box.querySelector('#loadBar i'),text=document.getElementById('loadText');
@@ -5154,6 +5154,44 @@ vec3 jointTurn(int j,vec3 p){int k=j*4;return ${V}[k].xyz*p.x+${V}[k+1].xyz*p.y+
  for(const [a,b] of swap)v=v.split(a).join(b);
  if(/uJoints\[|uBones\[/.test(v))console.error('joints left over in a shader',v.slice(0,900));
  o.vertexShader=v;return o}
+// The M5 drops the painting program of everything that moves (the wanderer, her clothes, the animals, fire), though it takes the ground, the trees and the
+// houses made from the same text. What only that one has: the wanderer's skin with an answer of its own in the middle, a second look at the shadows,
+// the flames, and asking which side of a surface is showing. On Apple cards those are said in the plainest way: everything is painted alike, and skin
+// and flame are laid over it at the end. plainer: after a refusal. Then things that move are painted exactly as the houses are.
+function appleParts(o,plainer){
+ let f=o.fragmentShader;if(!f||f.length<50000)return o;const u=o.uniforms,M=u?.maskBasis?.value;if(M){u.uMaskA={value:M[0]};u.uMaskB={value:M[1]};u.uMaskC={value:M[2]}}if(f.includes('bool veilFront'))return o;
+ const a=' if(oakPass==0.&&color.r< -2.){',b=' if(oakPass== -7.){',i=f.indexOf(a),j=f.indexOf(b);if(i<0||j<i)return o;
+ const moving=/const float oakPass=0\.;/.test(f),bark=' // Bark uses the trunk axis';f=f.slice(0,i)+f.slice(j);
+ f=f.replace(/!gl_FrontFacing/g,'!veilFront').replace(/gl_FrontFacing/g,'veilFront').replace('uniform vec3 maskBasis[3];','uniform vec3 uMaskA,uMaskB,uMaskC;bool veilFront=true;float veilSun=1.;').replace('void dryMain(){','void dryMain(){\n veilFront=dot(vNormal,cross(dFdx(worldPos),dFdy(worldPos)))>=0.;');
+ if(moving){
+  f=f.replace(bark,()=>' veilSun=direct*mix(1.,rSh.x,rSh.y*uShadowStrength*.72);\n'+bark);
+  if(plainer)f=f.replace('const float oakPass=0.;','const float oakPass=2.5;').replace('const float vOpacity=0.;','const float vOpacity=1.;').replace(/in float vOpacity;/,'const float vOpacity=1.;');
+  f=f.replace('void veilShade(){\n dryMain();',()=>`void overSkin(){
+ float face1=step(color.r,-6.),d=length(eye-worldPos),sun1=clamp(veilSun,0.,1.);
+ vec3 raw=mix(color+vec3(4.+4.*face1,0.,0.),vNormal,step(.5,vUseNorm)),N=raw/max(length(raw),.0001),V=(eye-worldPos)/max(d,.0001);
+ N*=mix(1.,sign(dot(N,V)+.25),step(.5,vUseNorm));
+ float key=dot(N,uSunDir),edge=1.-clamp(dot(V,N),0.,1.),litAmt=smoothstep(-.55,1.,key)*(.28+.72*sun1);
+ vec3 shell=mix(vec3(.048,.062,.106),vec3(.172,.201,.276),litAmt),H=V+uSunDir*1.2;float gl1=max(0.,dot(N,H/max(length(H),.0001))),g4=gl1*gl1;g4*=g4;
+ shell+=vec3(.036,.043,.062)*g4*g4*g4*g1Fix(gl1)*(.30+.70*sun1)+vec3(.064,.098,.149)*edge*edge*edge*smoothstep(-.25,.72,N.y)*(.48+.52*sun1);
+ shell=mix(shell,vec3(.015,.017,.042),smoothstep(.66,.98,edge)*mix(.49,1.,face1));
+ float inHouse=step(abs(worldPos.x+8.2),3.43)*step(abs(worldPos.z+4.8),3.)*step(worldPos.y,3.1);
+ vec3 light1=mix(mix(uShadeT,uSunT,sun1),mix(vec3(1.),vec3(.95,.80,.66),uDay.y),inHouse);shell*=mix(light1,uRoom.rgb*1.05,step(.5,uRoom.w));
+ vec3 stoveH=vec3(-8.2,.76,-7.17)-worldPos;float sl=length(stoveH);shell+=vec3(.39,.15,.049)*max(0.,dot(N,stoveH)/max(sl,.0001))*max(0.,1.-sl*.41);
+ vec3 rel=worldPos-uMaskA,out1=vec3(uMaskB.y*uMaskC.z-uMaskB.z*uMaskC.y,uMaskB.z*uMaskC.x-uMaskB.x*uMaskC.z,uMaskB.x*uMaskC.y-uMaskB.y*uMaskC.x);
+ float u=abs(dot(rel,uMaskB))-.065,v=dot(rel,uMaskC)-.226,beat=fract((clock+.42*sin(.76*clock))/4.94)*4.94,blink=.07+.93*smoothstep(.0,.094,abs(beat-3.8));
+ vec2 e1=vec2((u-.265*v)/.0235,v/(.032*blink));float r=length(e1),aa=clamp(.042*d,.065,.49),front1=step(.075,dot(rel,out1))*face1;
+ shell+=vec3(.211,.215,.228)*(1./(1.+r*r*(.67+.30*r*r)))*(.78+.22*sun1)*front1;
+ vec3 eyeCol=mix(vec3(.998,.992,.938),vec3(.86,.865,.838),smoothstep(.49,1.12,r))*(.88+.12*sun1)*mix(1.,1.18,step(.5,uHdrBloom));
+ shell=mix(shell,eyeCol,(1.-smoothstep(1.-aa,1.+aa,r))*front1);
+ fragColor=vec4(mix(shell,vec3(.67,.84,.868)*uHaze,smoothstep(13.,44.,d)),1.);}
+void overFire(){
+ float h=color.g+.11*(color.b-.5)+.042*sin(19.*worldPos.x+worldPos.y*7.-5.*clock);
+ vec3 fire=mix(vec3(1.,.976,.64),vec3(1.,.727,.122),smoothstep(.18,.46,h));fire=mix(fire,vec3(1.,.355,.052),smoothstep(.46,.66,h));fire=mix(fire,vec3(1.,.16,.038),smoothstep(.73,1.,h));
+ fire=mix(fire,vec3(1.,.85,.32),step(3.2,color.r));fragColor=vec4(fire*mix(1.,1.42,step(.5,uHdrBloom)),1.);}
+void veilShade(){
+ dryMain();if(color.r< -2.)overSkin();if(color.r>1.9)overFire();`).replace('*g1Fix(gl1)','*gl1*gl1');
+ }
+ o.fragmentShader=f;return o}
 // Where the corner program always sends the same number, the painting program is told so, and every kind of surface it can never be falls away before
 // it is built. Same picture, half the work for the card.
 function knownParts(o){
@@ -5161,7 +5199,7 @@ function knownParts(o){
  for(const [v,t] of [['mineral','float'],['localY','float'],['vPlace','vec4'],['vOpacity','float'],['vUseNorm','float']]){const a=[...new Set([...vs.matchAll(new RegExp('(?<![\\w.])'+v+'\\s*=(?!=)([^;]+);','g'))].map(q=>q[1].trim()))];if(a.length===1&&/^(-?\d*\.\d*|vec4\(0\.\))$/.test(a[0]))f=f.replace(new RegExp('(centroid )?in '+t+' '+v+';'),()=>'const '+t+' '+v+'='+a[0]+';')}
  if(/const float oakPass=/.test(f))f=f.replace(/(?<!const )bool field=oakPass/,'const bool field=oakPass').replace(/(?<!const )bool tree=oakPass/,'const bool tree=oakPass');
  o.fragmentShader=f;return o}
-function newMat({anyJob,...o}){if(o.uniforms)o=plainJoints(o);if(o.fragmentShader&&THREE.Vector4){WETU.uWet.value||=new THREE.Vector4();WETU.uWetAt.value||=new THREE.Vector4();const f=wetEnd(o.fragmentShader,o.blendDst===THREE.OneFactor);if(f!==o.fragmentShader){o.fragmentShader=f;o.uniforms=o.uniforms||{};o.uniforms.uWet=WETU.uWet;o.uniforms.uWetAt=WETU.uWetAt}}if(o.fragmentShader)o={...o,fragmentShader:'precision highp int;\nprecision highp sampler2D;\n'+soundEnd(o.fragmentShader)};const u=o.uniforms,part=u?.oakPass?.value;if(typeof part==='number'&&!anyJob)o={...o,vertexShader:oneJob(o.vertexShader,part),fragmentShader:oneJob(o.fragmentShader,part)};o=knownParts(o);const m=new THREE.RawShaderMaterial(o);if(MATS.length<900)MATS.push(m);return m}
+function newMat({anyJob,...o}){if(o.uniforms)o=plainJoints(o);if(o.fragmentShader&&THREE.Vector4){WETU.uWet.value||=new THREE.Vector4();WETU.uWetAt.value||=new THREE.Vector4();const f=wetEnd(o.fragmentShader,o.blendDst===THREE.OneFactor);if(f!==o.fragmentShader){o.fragmentShader=f;o.uniforms=o.uniforms||{};o.uniforms.uWet=WETU.uWet;o.uniforms.uWetAt=WETU.uWetAt}}if(o.fragmentShader)o={...o,fragmentShader:'precision highp int;\nprecision highp sampler2D;\n'+soundEnd(o.fragmentShader)};const u=o.uniforms,part=u?.oakPass?.value;if(typeof part==='number'&&!anyJob)o={...o,vertexShader:oneJob(o.vertexShader,part),fragmentShader:oneJob(o.fragmentShader,part)};o=knownParts(o);if(veilGfx.apple)o=appleParts(o,veilGfx.level>1);const m=new THREE.RawShaderMaterial(o);if(MATS.length<900)MATS.push(m);return m}
 const MATS=[];
 const DAY={hour:9,minutesLight:17,minutesDark:7,stopped:false,dev:false,goal:null,rate:0,saved:0,
  steps:[[6.35,'Dawn'],[10,'Morning'],[14,'Afternoon'],[17.45,'Sunset'],[18.5,'Dusk'],[22,'Night']]};
@@ -18228,7 +18266,7 @@ let activeRenderer=null;
 function startGL(){
  const renderer=new THREE.WebGLRenderer({
   canvas:layer,
-  alpha:true,
+  alpha:veilGfx.level<2, // drawn straight to the page, a half-dissolved leaf must not show what is behind the page
   antialias:false, // the picture is smoothed before it gets here
   depth:true, // The direct fallback renders to the canvas and needs a depth buffer.
   powerPreference:veilGfx.level>1?'default':'high-performance'
@@ -22189,7 +22227,7 @@ void main(){vec4 p=vec4(position,1.);gl_Position=projectionMatrix*viewMatrix*mod
 
  let warmAt=0,warmSet=null;const warmScene=new THREE.Scene(),warmRT=new THREE.WebGLRenderTarget(4,4);
  window.__warm=()=>{if(cardLost)return 0;try{return warmNow()}catch(e){if(gl.isContextLost?.()){gaveUp();return 0}throw e}};const warmNow=()=>{if(!warmSet){const many=new Set();makeWyrmRig(new THREE.Scene(),0,false);const have=new Set(MATS);for(const S of [mainScene,worldScene])S.traverse(o=>{if(o.isInstancedMesh)many.add(o.material);if(o.material?.isRawShaderMaterial&&!have.has(o.material)){have.add(o.material);MATS.push(o.material)}});const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(9),3));const m=new THREE.Mesh(g,MATS[0]),q=new THREE.InstancedMesh(g,MATS[0],1);for(const o of [m,q]){o.frustumCulled=false;o.visible=false;warmScene.add(o)}warmSet={many,m,q}}
-  const t=performance.now(),{many,m,q}=warmSet;renderer.setRenderTarget(bloomCfg.enabled?warmRT:null);while(warmAt<MATS.length&&performance.now()-t<14){const k=MATS[warmAt++];veilGfx.step='paint '+warmAt+' of '+MATS.length+' (kind '+(/const float oakPass=([-.\d]+)/.exec(k.fragmentShader)?.[1]??'own')+', joints '+(/uniform vec4 u(?:Joints|Bones)V\[(\d+)/.exec(k.vertexShader)?.[1]??0)+', '+k.fragmentShader.length+')';const inst=many.has(k)||k.many;m.visible=!inst;q.visible=inst;(inst?q:m).material=k;renderer.render(warmScene,camera)}renderer.setRenderTarget(null);return warmAt/max(1,MATS.length)};
+  const t=performance.now(),{many,m,q}=warmSet;renderer.setRenderTarget(bloomCfg.enabled?warmRT:null);while(warmAt<MATS.length&&performance.now()-t<14){const k=MATS[warmAt++];veilGfx.step='paint '+warmAt+' of '+MATS.length+' (kind '+(/const float oakPass=([-.\d]+)/.exec(k.fragmentShader)?.[1]??'own')+', joints '+(/uniform vec4 u(?:Joints|Bones)V\[(\d+)/.exec(k.vertexShader)?.[1]??0)+', '+k.fragmentShader.length+')';const inst=many.has(k)||k.many;m.visible=!inst;q.visible=inst;(inst?q:m).material=k;if(veilGfx.apple&&k.fragmentShader.length>50000){while(gl.getError()&&!gl.isContextLost());renderer.render(warmScene,camera);const bad=gl.getError();if(bad&&!gl.isContextLost()){if(veilGfx.down()){cardLost=true;return 0}veilError('Graphics','refused ('+bad+', '+veilGfx.step+', '+gpuName.slice(0,90)+')')}}else renderer.render(warmScene,camera)}renderer.setRenderTarget(null);return warmAt/max(1,MATS.length)};
 
  // --- 9. Iron nodes in the grove (and the practice node in the asset world) ---
  const nodeGeoCache=new Map(),nodeGeo=(n,far,stage)=>{const key=(n.ore||'iron')+(n.shape||0)+far+stage;if(!nodeGeoCache.has(key))nodeGeoCache.set(key,bakeNode(nodeModel(n,stage,far).data));return nodeGeoCache.get(key)};
@@ -27330,7 +27368,7 @@ try{if(!woods.length)plantLand()}catch(e){veilError('Land',e)}
 // The browser has to lend the game the graphics card. After a card trouble it may refuse for a while, so ask, wait, and ask again, and say so plainly.
 async function askForCard(){
  let why='';const heard=e=>why=e.statusMessage||why;layer.addEventListener('webglcontextcreationerror',heard);
- const ask=p=>{try{return !!layer.getContext('webgl2',{alpha:true,depth:true,stencil:false,antialias:false,premultipliedAlpha:true,preserveDrawingBuffer:false,powerPreference:p,failIfMajorPerformanceCaveat:false})}catch(e){why=e.message;return false}};
+ const ask=p=>{try{return !!layer.getContext('webgl2',{alpha:veilGfx.level<2,depth:true,stencil:false,antialias:false,premultipliedAlpha:true,preserveDrawingBuffer:false,powerPreference:p,failIfMajorPerformanceCaveat:false})}catch(e){why=e.message;return false}};
  const any=()=>ask(veilGfx.level>1?'default':'high-performance')||ask('default');
  for(let k=0;k<4;k++){if(any())return;await new Promise(r=>setTimeout(r,500))}
  const d=document.createElement('div');d.id='noCard';d.style.cssText='position:fixed;inset:0;z-index:98;display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto;background:#10201f;color:#f6ecd2;font:16px/1.55 system-ui;touch-action:auto';
@@ -28394,7 +28432,7 @@ for(const b of document.querySelectorAll('#who button[data-body]'))b.onclick=()=
 //  · where you stood is checked against the land as it is now; if that changed, you wake at the nearest open ground, or at home
 // Only raise SAVE_FORMAT if a file could no longer be read by the rules above. Add new things as new parts instead.
 // =========================================================================
-const SAVE_KIND='veil-windfall-save',SAVE_FORMAT=1,GAME_BUILD=140,SAVE_PARTS=['kind','format','build','savedAt','place','progress','player','body','spirit','fish','wheat','picked','day','pin'];
+const SAVE_KIND='veil-windfall-save',SAVE_FORMAT=1,GAME_BUILD=141,SAVE_PARTS=['kind','format','build','savedAt','place','progress','player','body','spirit','fish','wheat','picked','day','pin'];
 let saveExtras={};
 const saveNum=(v,a,b,other)=>typeof v==='number'&&Number.isFinite(v)?min(b,max(a,v)):other;
 const saveObj=v=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
