@@ -24,7 +24,7 @@ window.veilError=(where,e)=>{
 addEventListener('error',e=>{if(e.message)veilError('Script',e.error||e.message)});
 // Phones resize, blur and tap while the game is still loading. Hold all of that back until every part exists.
 window.veilReady=false;
-for(const t of ['resize','blur','focus','keydown','keyup','pointerdown','pointermove','pointerup','pointercancel','click','wheel','touchstart','touchmove','touchend'])addEventListener(t,e=>{if(!window.veilReady)e.stopImmediatePropagation()},true);
+for(const t of ['resize','blur','focus','keydown','keyup','pointerdown','pointermove','pointerup','pointercancel','click','wheel','touchstart','touchmove','touchend'])addEventListener(t,e=>{if(!window.veilReady&&!e.target?.closest?.('#noCard'))e.stopImmediatePropagation()},true);
 addEventListener('unhandledrejection',e=>veilError('Promise',e.reason));
 </script>
 <script type="importmap">
@@ -18201,7 +18201,7 @@ function startGL(){
   alpha:true,
   antialias:false, // the picture is smoothed before it gets here
   depth:true, // The direct fallback renders to the canvas and needs a depth buffer.
-  powerPreference:'high-performance'
+  powerPreference:veilGfx.level>1?'default':'high-performance'
  });
  activeRenderer=renderer;
  renderer.autoClear=false;
@@ -27292,12 +27292,26 @@ const toLoad={kinds:0,kindsAll:0,plants:0,plantsAll:0,tiles:0}; // what is still
 function init(){
  if(activeRenderer){try{activeRenderer.dispose()}catch{}activeRenderer=null}
  try{if(!woods.length)plantLand()}catch(e){veilError('Land',e)}
- layWalls();layYard();layTalon();sortWoods();layWheat();try{paint=startGL()}catch(e){console.warn(e);paint=null}
+ layWalls();layYard();layTalon();sortWoods();layWheat();if(veilGfx.flat)paint=null;else try{paint=startGL()}catch(e){veilError('Graphics',e);paint=null}
  if(paint&&onStage(x,z)){closeView();workshop.build()} // The browser dropped and restored the graphics while in the workshop.
 }
 await veilLoad.step(.36,'Planting the forest');
 try{if(!woods.length)plantLand()}catch(e){veilError('Land',e)}
+// The browser has to lend the game the graphics card. After a card trouble it may refuse for a while, so ask, wait, and ask again, and say so plainly.
+async function askForCard(){
+ let why='';const heard=e=>why=e.statusMessage||why;layer.addEventListener('webglcontextcreationerror',heard);
+ const ask=p=>{try{return !!layer.getContext('webgl2',{alpha:true,depth:true,stencil:false,antialias:false,premultipliedAlpha:true,preserveDrawingBuffer:false,powerPreference:p,failIfMajorPerformanceCaveat:false})}catch(e){why=e.message;return false}};
+ const any=()=>ask(veilGfx.level>1?'default':'high-performance')||ask('default');
+ for(let k=0;k<4;k++){if(any())return;await new Promise(r=>setTimeout(r,500))}
+ const d=document.createElement('div');d.id='noCard';d.style.cssText='position:fixed;inset:0;z-index:98;display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto;background:#10201f;color:#f6ecd2;font:16px/1.55 system-ui;touch-action:auto';
+ const b='position:static;display:inline-block;width:auto;height:auto;transform:none;box-shadow:none;font:600 16px system-ui;border:0;border-radius:99px;padding:12px 24px;margin:4px 8px 4px 0;cursor:pointer;';
+ d.innerHTML='<div style="max-width:470px"><h2 style="margin:0 0 10px;font-size:23px">Your browser has 3D graphics switched off</h2><p style="margin:0 0 10px">This often happens for a while after a graphics hiccup. Your save is safe. The game will start by itself as soon as 3D is back.</p><ol style="margin:0 0 14px;padding-left:22px"><li>Quit the browser completely, then open it and the game again.</li><li>If that does not help, look for graphics or hardware acceleration in the browser settings and turn it on.</li></ol><button id="cardAgain" style="'+b+'background:#f3d68a;color:#2a2115">Try again</button><button id="cardFlat" style="'+b+'background:#ffffff1f;color:inherit">Play with simple drawing</button><p id="cardWhy" style="margin:14px 0 0;font-size:12px;opacity:.65"></p></div>';
+ document.body.append(d);d.querySelector('#cardWhy').textContent='For bug reports: '+(why||'no reason given')+' · level '+veilGfx.level;
+ await new Promise(done=>{let t=0;const end=()=>{clearInterval(t);d.remove();done()};t=setInterval(()=>{if(any())end()},4000);
+  window.addEventListener('click',e=>{const id=e.target?.id;if(id==='cardAgain')location.reload();else if(id==='cardFlat'){veilGfx.flat=true;end()}},true)})
+}
 await veilLoad.step(.50,'Building the cottage');
+await askForCard();
 init();layer.addEventListener('webglcontextrestored',async()=>{paint=null;try{persist();await fetchMeadow();if(!treeRoots&&rootStore)treeRoots=new Float32Array(await rootStore.arrayBuffer());init();veilError.clear?.('Graphics')}catch(e){veilError('Graphics',e)}});
 await veilLoad.step(.62,'Growing the trees');
 
@@ -28350,7 +28364,7 @@ for(const b of document.querySelectorAll('#who button[data-body]'))b.onclick=()=
 //  · where you stood is checked against the land as it is now; if that changed, you wake at the nearest open ground, or at home
 // Only raise SAVE_FORMAT if a file could no longer be read by the rules above. Add new things as new parts instead.
 // =========================================================================
-const SAVE_KIND='veil-windfall-save',SAVE_FORMAT=1,GAME_BUILD=138,SAVE_PARTS=['kind','format','build','savedAt','place','progress','player','body','spirit','fish','wheat','picked','day','pin'];
+const SAVE_KIND='veil-windfall-save',SAVE_FORMAT=1,GAME_BUILD=139,SAVE_PARTS=['kind','format','build','savedAt','place','progress','player','body','spirit','fish','wheat','picked','day','pin'];
 let saveExtras={};
 const saveNum=(v,a,b,other)=>typeof v==='number'&&Number.isFinite(v)?min(b,max(a,v)):other;
 const saveObj=v=>v&&typeof v==='object'&&!Array.isArray(v)?v:{};
